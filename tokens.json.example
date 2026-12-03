@@ -1,5 +1,5 @@
 {
-  "_comment": "Copy to tokens.json (gitignored). Key = feed's token key. Value = the VisiLean accessToken only: no URL, no &projectId. JUI serves both JUI feeds (task history and workforce); JUI-1A is the S-curve master schedule. In GitHub these are the secrets VL_TOKEN_JUI and VL_TOKEN_JUI_1A.",
-  "JUI": "<token>",
-  "JUI-1A": "<token>"
+  "_comment": "Copy to tokens.json (gitignored). Key = feed's token key. Value = the VisiLean accessToken only: no URL, no &projectId. JUI-1A: JUI01's P6 master schedule (every JUI01 page); JUI02-P6: JUI02's P6 master schedule (every JUI02 page). In GitHub these are the secrets VL_TOKEN_JUI_1A and VL_TOKEN_JUI02_P6.",
+  "JUI-1A": "<token>",
+  "JUI02-P6": "<token>"
 }

@@ -78,9 +78,10 @@ monthly bars), plan bars by area, and the join table (matched / master only / JU
 search, CSV). Its filters and the
 open tab are kept in the URL beside the quantity filters (`#p=scurve&sa=DC+Building`).
 
-The refresh needs both secrets, `VL_TOKEN_JUI` and `VL_TOKEN_JUI_1A` (locally, `tokens.json`
-keys `JUI` and `JUI-1A`). If the master schedule cannot be fetched and there is no cached copy,
-the S-curve tab says so and the Quantities page is unaffected.
+JUI01 reads only the JUI-1A P6 master schedule (every page, workforce included), so its refresh
+needs one secret, `VL_TOKEN_JUI_1A` (locally, `tokens.json` key `JUI-1A`); the build fetches the
+master schedule once and uses it as the main feed (`master_only` in `build/build.py`). JUI02 is set
+up the same way on its P6 master schedule and needs only `VL_TOKEN_JUI02_P6`.
 
 ### Progress on the site model (on the S-curve tab)
 
@@ -237,9 +238,12 @@ committed for the refresh to see it.
 
 ## Workforce page (fourth tab)
 
-`JUI/project.json` → `"workforce"` adds a Workforce tab from VisiLean's `type=workForce` feed for
-the same project, with the same token (secret `VL_TOKEN_JUI`, locally `tokens.json` key `JUI`):
-one VisiLean token serves every `type=` of a project. Its saved copy is `.cache/JUI-WF.json.gz`.
+`<project>/project.json` → `"workforce"` adds a Workforce tab from VisiLean's `type=workForce` feed
+of the project named there, with that project's token (one VisiLean token serves every `type=` of
+a project). JUI01 reads the JUI-1A P6 master schedule's feed (token `JUI-1A`), matches it to the
+master schedule's activities (`"taskFeed": "scurve"`) and keeps the activities under the WBS
+`JUI01-DLR` (`"wbs"`); JUI02 does the same on its P6 master schedule (WBS `JUI02-DLR`). Its saved copy is
+`.cache/<project>-WF.json.gz`.
 The feed has one row per activity with, for each reporting day, `plannedWorkers` and
 `actualWorkers` (dates are IST midnights).
 
@@ -466,13 +470,13 @@ token, commit, push, and run the workflow once by hand.
 
 1. Push `main` (repository `JUI_Portfolio_Report`). Pages from a branch needs a public
    repository, or a paid plan for a private one.
-2. Settings → Secrets and variables → Actions: add two secrets, the VisiLean `accessToken` value
+2. Settings → Secrets and variables → Actions: add the secrets, the VisiLean `accessToken` value
    only (no URL):
-   - `VL_TOKEN_JUI`: the JUI project (task history and workforce)
-   - `VL_TOKEN_JUI_1A`: the JUI-1A master schedule (S-curve page)
+   - `VL_TOKEN_JUI_1A`: JUI01, the JUI-1A P6 master schedule (every JUI01 page)
+   - `VL_TOKEN_JUI02_P6`: JUI02, the JUI02 P6 master schedule (every JUI02 page)
 
-   or from a terminal: `gh secret set VL_TOKEN_JUI` and `gh secret set VL_TOKEN_JUI_1A` (each
-   asks for the value). Tokens never go in the repository: locally they live in the gitignored
+   or from a terminal: `gh secret set VL_TOKEN_JUI_1A` (and the same for the others; each asks
+   for the value). `VL_TOKEN_JUI` and `VL_TOKEN_JUI02` (the former quantity tracker projects) are no longer used. Tokens never go in the repository: locally they live in the gitignored
    `tokens.json` (see `tokens.json.example`).
 3. Actions → "Refresh JUI - JUI" → Run workflow. The first publish creates `gh-pages`.
 4. Settings → Pages → Deploy from a branch → `gh-pages`, `/ (root)`.

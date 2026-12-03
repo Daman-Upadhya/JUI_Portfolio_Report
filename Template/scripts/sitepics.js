@@ -46,7 +46,7 @@
     complete: ["Complete", "&#10003;"], finishLate: ["Finish overdue", "&#9888;"], startLate: ["Start overdue", "&#9638;"],
     behind: ["Behind plan", "&#9719;"], onTrack: ["On track", "&#8599;"], missing: ["Missing data", "&#8854;"], none: ["No activities", "&#8854;"],
   };
-  var FC_SRC = { baseline: "JUI-1A baseline", schedule: "Schedule Finish", mixed: "JUI-1A baseline and Schedule Finish" };
+  var FC_SRC = { baseline: "P6 baseline", schedule: "Schedule Finish", mixed: "P6 baseline and Schedule Finish" };
   function pill(st) { return '<span class="pk-pill pk-' + (st === "none" ? "missing" : st) + '"><i aria-hidden="true">' + ST[st][1] + "</i>" + ST[st][0] + "</span>"; }
   /* start, finish and forecast of a group: [date, note, tone] */
   function dates(g) {
@@ -101,7 +101,7 @@
 
   function card(s) {
     var rows = T.filter(function (t) { return t.a === s.area && t.st === s.subtrade; });
-    var g = agg(rows), d = dates(g), U = esc(s.unit && s.unit !== "mixed" ? s.unit.toLowerCase() : "");
+    var g = agg(rows), d = dates(g), U = esc(s.unit && s.unit !== "mixed" ? s.unit : "");
     /* sub-areas: the pours named on the drawing, or else the sub-locations the activities sit in */
     var subs = s.labels.filter(function (l) { return l.sub; }).map(function (l) { return l.sub; });
     if (!subs.length) rows.forEach(function (t) { if (subs.indexOf(t.sl) < 0) subs.push(t.sl); });

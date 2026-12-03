@@ -962,6 +962,22 @@ tr.is-sel td { background: color-mix(in srgb, var(--brand) 9%, transparent); }
 .q-loc-t b { display: block; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .q-loc-t small { display: block; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
 .q-loc-n { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; display: grid; place-items: center; font-size: 11.5px; font-weight: 700; color: var(--bad); background: var(--bad-bg); }
+/* area (level 1) > sub-location (level 2), the second nested under the first */
+.pk-lv { display: flex; align-items: center; gap: 12px; }
+.pk-lv .q-locs { flex: 1; min-width: 0; margin: 0; }
+.pk-lvl { flex: none; width: 112px; display: inline-flex; align-items: center; gap: 7px; font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+.pk-lvl i { font-style: normal; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 10.5px; letter-spacing: 0; color: #fff; background: var(--brand); }
+.pk-lv2 { position: relative; margin: 4px 0 0 26px; padding: 8px 12px 6px 14px; border-left: 2px solid var(--brand); border-radius: 0 12px 12px 0; background: color-mix(in srgb, var(--brand) 5%, var(--inset)); }
+.pk-lv2::before { content: ""; position: absolute; left: -2px; top: -10px; height: 10px; border-left: 2px solid var(--brand); }
+.pk-lv2 .pk-lvl { width: 120px; }
+.pk-lv2 .pk-lvl i { background: color-mix(in srgb, var(--brand) 65%, var(--card)); }
+.q-subs .q-loc { padding: 5px 11px 5px 8px; border-radius: 999px; gap: 8px; }
+.q-subs .q-loc-t b { font-size: 12.5px; }
+.q-subs .q-loc-t small { font-size: 11px; }
+.q-subs .q-loc.all .q-loc-t b { font-weight: 700; }
+.pk-crumb { color: var(--faint); font-weight: 400; margin: 0 6px; }
+.pk-gh h3 .pk-sl { color: var(--brand-ink); }
+@media (max-width: 700px) { .pk-lv { flex-wrap: wrap; gap: 6px; } .pk-lv2 { margin-left: 10px; } }
 .pk-one { margin-top: 12px; box-shadow: none; }
 .pk-one .pk-cols { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
 #q-kpis .kp.drill { cursor: pointer; }
@@ -1377,11 +1393,11 @@ tr.cp-sel td { background: var(--brand-soft); }
       <h2 id="h-prog">Subtrade progress <span class="h-ctx" id="prog-ctx"></span></h2>
       <span class="desc">One location at a time, in construction sequence: choose it below or with the Area filter. Quantities are cumulative to today. Select a card for its activities</span>
       <div class="tools">
-        <div class="seg" id="prog-by" role="group" aria-label="Group by"><button type="button" data-v="area" aria-pressed="true">Area</button><button type="button" data-v="sub" aria-pressed="false">Sub-location</button></div>
-        <div class="seg" id="prog-show" role="group" aria-label="Which subtrades"><button type="button" data-v="progress" aria-pressed="true">In progress</button><button type="button" data-v="attention" aria-pressed="false">Needs attention</button><button type="button" data-v="all" aria-pressed="false">All</button></div>
+        <div class="seg" id="prog-show" role="group" aria-label="Which subtrades"><button type="button" data-v="progress" aria-pressed="true">In progress</button><button type="button" data-v="complete" aria-pressed="false">Completed</button><button type="button" data-v="all" aria-pressed="false">All</button></div>
       </div>
     </div>
-    <div class="q-locs" id="prog-locs" role="tablist" aria-label="Location"></div>
+    <div class="pk-lv"><span class="pk-lvl"><i>1</i>Area</span><div class="q-locs" id="prog-locs" role="tablist" aria-label="Area"></div></div>
+    <div class="pk-lv pk-lv2" id="prog-subs-wrap" hidden><span class="pk-lvl"><i>2</i>Sub-location</span><div class="q-locs q-subs" id="prog-subs" role="tablist" aria-label="Sub-location"></div></div>
     <div class="pk-legend"><span><i class="sw-status"></i>Solid arc: actual to date, coloured by status</span><span><i class="sw-plan"></i>Light arc: plan to date</span><span><i class="sw-tick"></i>Plan tick</span><span><i class="sw-scope"></i>Full ring is total scope</span><span class="hint" id="prog-desc"></span></div>
     <div id="progress"></div>
   </section>
@@ -1391,7 +1407,7 @@ tr.cp-sel td { background: var(--brand-soft); }
       <h2 id="h-qd">Quantity details</h2>
       <span class="desc" id="qd-desc"></span>
       <div class="tools">
-        <div class="seg" id="qd-view" role="group" aria-label="View"><button type="button" data-v="loc" id="h-loc" aria-pressed="true">By area &amp; sub-location</button><button type="button" data-v="sub" id="h-sub" aria-pressed="false">By subtrade</button></div>
+        <div class="seg" id="qd-view" role="group" aria-label="View"><button type="button" data-v="loc" id="h-loc" aria-pressed="true">By work item &amp; location</button><button type="button" data-v="sub" id="h-sub" aria-pressed="false">By subtrade</button></div>
         <button class="btn" type="button" id="loc-expand" hidden>Expand all</button><button class="btn" type="button" id="loc-collapse" hidden>Collapse all</button>
         <button class="btn" type="button" id="csv-sub">Download CSV</button><button class="btn" type="button" id="csv-loc" hidden>Download CSV</button>
       </div>

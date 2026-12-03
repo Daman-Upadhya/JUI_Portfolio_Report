@@ -412,6 +412,8 @@
         g.fcSrc = g.fcSrc && g.fcSrc !== t.fs ? "mixed" : t.fs;
       }
       if (t.pe && (!g.peMax || t.pe > g.peMax)) g.peMax = t.pe;
+      if (t.bs && (!g.bsMin || t.bs < g.bsMin)) g.bsMin = t.bs;
+      if (t.be && (!g.beMax || t.be > g.beMax)) g.beMax = t.be;
       if (t.ps && (!g.psMin || t.ps < g.psMin)) g.psMin = t.ps;
       if (t.g === "complete") g.c++; else if (t.g === "started") g.s++; else g.ns++;
     });
@@ -441,13 +443,10 @@
   $("csv-sub").addEventListener("click", function () { downloadCSV(slug() + "-" + stl + "-quantities.csv", SUB_COLS, sortRows(subRows, SUB_COLS, subSort)); });
 
   /* ---------- KPI 2: location bifurcation ---------- */
-  /* area > sub-location > subtrade > activity tree. Area and sub-location quantities are in locUnit (the
-     unit filter, or the most common unit); a subtrade row is one subtrade in one unit, in that unit, named
-     with its work item when the subtrade has several units there (workOf: Concreting, Formwork ...); an
-     activity row is one activity in its own unit. */
-  var locRows = [], locUnit = null, locOpen = null;  // locOpen: expanded row keys; null = default (areas open)
+  /* subtrade · work item (one unit) > area > sub-location > activity tree, every level in that one unit */
+  var locRows = [], locOpen = null;  // locOpen: expanded row keys
   var LOC_COLS = [
-    { k: "name", label: "Area › sub-location › " + stl + " › activity", cls: "wrap" },
+    { k: "name", label: STL + " · work item › area › sub-location › activity", cls: "wrap" },
     { k: "unit", label: "Unit", f: function (r) { return r.unit ? esc(r.unit) : DASH; } },
     /* the same quantity and date columns as "Quantity by subtrade"; quantities only count the row's unit */
     { k: "tq", label: "Total qty", r: true, f: function (r) { return r.qn ? fmtN(r.tq) : DASH; }, csv: function (r) { return r.qn ? r.tq : ""; } },
@@ -463,32 +462,24 @@
     { k: "aeAll", label: "Actual end", f: function (r) { return r.task ? (r.aeMax ? fmtD(r.aeMax) : DASH) : actualCell(r, r.aeMax); }, csv: function (r) { return r.task || r.done ? r.aeMax || "" : ""; } },
   ];
   function renderLocations(R, focusKey) {
-    locUnit = qtyUnit(R);
-    $("loc-desc").textContent = locUnit ? "Area and sub-location quantities in " + locUnit + (F.u ? "" : " (the most common unit here; choose another in the Unit filter)") + "; " + stl + " rows in their own unit" : "";
-    if (!R.length) { $("locations").innerHTML = '<div class="empty">No activities match the selected filters.</div>'; locRows = []; return; }
-    /* dates over every activity in the row; quantities over the activities in the row's unit */
+    // only activities with a real quantity: a total and a unit, not the P6 "Units" placeholder (100 by default)
+    var noUnit = (P.data && P.data.noUnit) || "No unit";
+    R = R.filter(function (t) { return t.tq > 0 && t.u && t.u !== noUnit && !/^units?$/i.test(String(t.u).trim()); });
+    $("loc-desc").textContent = "Each " + stl + " · work item in its own unit; activities without a total quantity or with the 'Units' placeholder are left out";
+    if (!R.length) { $("locations").innerHTML = '<div class="empty">No activities with a quantity match the selected filters.</div>'; locRows = []; return; }
     function agg(rows, unit) {
       var g = groupQty(rows, function () { return "all"; }).get("all");
-      var q = groupQty(rows.filter(function (t) { return t.u === unit; }), function () { return "u"; }).get("u");
-      g = Object.assign({}, g, { unit: unit, qn: q ? q.n : 0, tq: q ? q.tq : 0, aq: q ? q.aq : 0, ptd: q ? q.ptd : 0 });
+      g = Object.assign({}, g, { unit: unit, qn: g.n });
       g.v = g.tq - g.aq; g.vp = g.aq - g.ptd; g.pct = g.tq ? 100 * g.aq / g.tq : null;
       return g;
     }
-    var areas = new Map();
-    R.forEach(function (t) {
-      if (!areas.has(t.a)) areas.set(t.a, new Map());
-      var s = areas.get(t.a);
-      if (!s.has(t.sl)) s.set(t.sl, []);
-      s.get(t.sl).push(t);
-    });
-    function areaN(s) { var c = 0; s.forEach(function (v) { c += v.length; }); return c; }
-    var wide = new Map();  // subtrade + unit -> work-item parts over every filtered activity (workOf's tie-break)
-    function wideOf(st, u) {
-      var k = st + "\u0001" + u;
-      if (!wide.has(k)) wide.set(k, workParts(R.filter(function (t) { return t.st === st && t.u === u; }).map(function (t) { return t.n; })));
-      return wide.get(k);
-    }
-    if (!locOpen) { locOpen = new Set(); areas.forEach(function (v, a) { locOpen.add("a\u0001" + a); }); }
+    function nActs(n) { return fmtI(n) + " activit" + (n === 1 ? "y" : "ies"); }
+    function groupBy(rows, f) { var m = new Map(); rows.forEach(function (t) { var k = f(t); if (!m.has(k)) m.set(k, []); m.get(k).push(t); }); return m; }
+    // level 1: subtrade + unit, named with its work item when the subtrade has several units (Concreting, Reinforcement ...)
+    var combos = groupBy(R, function (t) { return t.st + "\u0001" + t.u; }), perSt = {}, parts = new Map();
+    combos.forEach(function (list, k) { var st = k.split("\u0001")[0]; perSt[st] = (perSt[st] || 0) + 1; });
+    combos.forEach(function (list, k) { if (perSt[k.split("\u0001")[0]] > 1) parts.set(k, workParts(list.map(function (t) { return t.n; }))); });
+    if (!locOpen) locOpen = new Set();
     locRows = [];
     var body = "", actLists = {};
     function cells(r) { return LOC_COLS.slice(1).map(function (c) { return "<td" + (c.r ? ' class="r"' : "") + ">" + c.f(r) + "</td>"; }).join(""); }
@@ -496,43 +487,39 @@
       var open = locOpen.has(key);
       return '<button type="button" class="tg" data-tg="' + esc(key) + '" aria-expanded="' + open + '" aria-label="' + (open ? "Hide " : "Show ") + what + " of " + esc(label) + '">&#9656;</button>';
     }
-    Array.from(areas.entries()).sort(function (a, b) { return areaN(b[1]) - areaN(a[1]) || a[0].localeCompare(b[0]); }).forEach(function (ae) {
-      var a = ae[0], ka = "a\u0001" + a, all = [];
-      ae[1].forEach(function (v) { all = all.concat(v); });
-      var ar = Object.assign({ name: a, area: a, sub: "", st: "", level: "Area" }, agg(all, locUnit));
-      locRows.push(ar);
-      body += '<tr class="grp clickable lv1" data-a="' + esc(a) + '" tabindex="0"><td class="lv lv1">' + toggle(ka, a, "sub-locations") + esc(a) +
-        ' <span class="lv-n">' + fmtI(ae[1].size) + " sub-location" + (ae[1].size === 1 ? "" : "s") + "</span></td>" + cells(ar) + "</tr>";
-      Array.from(ae[1].entries()).sort(function (x, y) { return x[0].localeCompare(y[0], undefined, { numeric: true }); }).forEach(function (se) {
-        var sl = se[0], ks = "s\u0001" + a + "\u0001" + sl, aOpen = locOpen.has(ka);
-        var sts = new Map();
-        se[1].forEach(function (t) { var k = t.st + "\u0001" + t.u; if (!sts.has(k)) sts.set(k, []); sts.get(k).push(t); });
-        var sr = Object.assign({ name: sl, area: a, sub: sl, st: "", level: "Sub-location" }, agg(se[1], locUnit));
-        locRows.push(sr);
-        body += '<tr class="clickable lv2" data-a="' + esc(a) + '" data-sl="' + esc(sl) + '" tabindex="0"' + (aOpen ? "" : " hidden") + '><td class="lv lv2">' +
-          toggle(ks, sl, stl + "s") + esc(sl) + ' <span class="lv-n">' + fmtI(sts.size) + " " + stl + (sts.size === 1 ? "" : "s") + "</span></td>" + cells(sr) + "</tr>";
-        // a subtrade with several units here: each row names its work item from the activity names
-        var parts = new Map(), perSt = {};
-        sts.forEach(function (list, k) { var st = k.split("\u0001")[0]; perSt[st] = (perSt[st] || 0) + 1; });
-        sts.forEach(function (list, k) { if (perSt[k.split("\u0001")[0]] > 1) parts.set(k, workParts(list.map(function (t) { return t.n; }))); });
-        var slOpen = aOpen && locOpen.has(ks);
-        Array.from(sts.entries()).sort(function (x, y) { return y[1].length - x[1].length || x[0].localeCompare(y[0]); }).forEach(function (te) {
-          var p = te[0].split("\u0001"), kt = "t\u0001" + a + "\u0001" + sl + "\u0001" + te[0];
-          var work = parts.has(te[0]) ? workOf(parts.get(te[0]), Array.from(parts.keys()).filter(function (k) { return k !== te[0] && k.split("\u0001")[0] === p[0]; }).map(function (k) { return parts.get(k); }), wideOf(p[0], p[1])) : null;
-          var tr = Object.assign({ name: p[0] + (work ? " · " + work.text : ""), area: a, sub: sl, st: p[0], work: work ? work.text : "", level: STL }, agg(te[1], p[1]));
-          locRows.push(tr);
-          body += '<tr class="clickable lv3" data-a="' + esc(a) + '" data-sl="' + esc(sl) + '" data-st="' + esc(p[0]) + '" data-u="' + esc(p[1]) + '" tabindex="0"' +
-            (slOpen ? "" : " hidden") + '><td class="lv lv3">' + toggle(kt, p[0], "activities") + esc(p[0]) + (work ? ' <span class="lv-w">· ' + esc(work.text) + "</span>" : "") +
-            ' <span class="lv-n">' + fmtI(te[1].length) + " activit" + (te[1].length === 1 ? "y" : "ies") + "</span></td>" + cells(tr) + "</tr>";
-          var acts = te[1].slice().sort(function (x, y) { return (x.ps || "9").localeCompare(y.ps || "9") || String(x.n).localeCompare(String(y.n)); });
-          var tOpen = slOpen && locOpen.has(kt);
-          acts.forEach(function (t, i) {
-            var r = Object.assign({ name: t.n, area: a, sub: sl, st: p[0], work: work ? work.text : "", id: t.id, level: "Activity", task: true }, agg([t], t.u));
+    function attrs(st, u, a, sl) { return ' data-st="' + esc(st) + '" data-u="' + esc(u) + '"' + (a != null ? ' data-a="' + esc(a) + '"' : "") + (sl != null ? ' data-sl="' + esc(sl) + '"' : ""); }
+    function seq(m) {  // groups in construction sequence (earliest planned start), then by name
+      function first(l) { return l.reduce(function (x, t) { return t.ps && (!x || t.ps < x) ? t.ps : x; }, null) || "9"; }
+      return Array.from(m.entries()).sort(function (x, y) { return first(x[1]).localeCompare(first(y[1])) || x[0].localeCompare(y[0], undefined, { numeric: true }); });
+    }
+    Array.from(combos.entries()).sort(function (x, y) { return x[0].localeCompare(y[0]); }).forEach(function (ce) {
+      var p = ce[0].split("\u0001"), st = p[0], u = p[1], kw = "w\u0001" + ce[0];
+      var w = parts.has(ce[0]) ? workOf(parts.get(ce[0]), Array.from(parts.keys()).filter(function (k) { return k !== ce[0] && k.split("\u0001")[0] === st; }).map(function (k) { return parts.get(k); }), parts.get(ce[0])) : null;
+      var work = w ? w.text : "", label = st + (work ? " · " + work : "");
+      var areas = groupBy(ce[1], function (t) { return t.a; }), wOpen = locOpen.has(kw);
+      var wr = Object.assign({ name: label, area: "", sub: "", st: st, work: work, level: STL + " · work item" }, agg(ce[1], u));
+      locRows.push(wr);
+      body += '<tr class="grp clickable lv1"' + attrs(st, u) + ' tabindex="0"><td class="lv lv1">' + toggle(kw, label, "areas") + esc(st) + (work ? ' <span class="lv-w">· ' + esc(work) + "</span>" : "") +
+        ' <span class="lv-n">' + fmtI(areas.size) + " area" + (areas.size === 1 ? "" : "s") + " · " + nActs(ce[1].length) + "</span></td>" + cells(wr) + "</tr>";
+      seq(areas).forEach(function (ae) {  // level 2: area
+        var a = ae[0], ka = "a\u0001" + ce[0] + "\u0001" + a, aOpen = wOpen && locOpen.has(ka), subs = groupBy(ae[1], function (t) { return t.sl; });
+        var ar = Object.assign({ name: a, area: a, sub: "", st: st, work: work, level: "Area" }, agg(ae[1], u));
+        locRows.push(ar);
+        body += '<tr class="clickable lv2"' + attrs(st, u, a) + ' tabindex="0"' + (wOpen ? "" : " hidden") + '><td class="lv lv2">' + toggle(ka, a, "sub-locations") + esc(a) +
+          ' <span class="lv-n">' + fmtI(subs.size) + " sub-location" + (subs.size === 1 ? "" : "s") + "</span></td>" + cells(ar) + "</tr>";
+        seq(subs).forEach(function (se) {  // level 3: sub-location
+          var sl = se[0], ks = "s\u0001" + ce[0] + "\u0001" + a + "\u0001" + sl, sOpen = aOpen && locOpen.has(ks);
+          var sr = Object.assign({ name: sl, area: a, sub: sl, st: st, work: work, level: "Sub-location" }, agg(se[1], u));
+          locRows.push(sr);
+          body += '<tr class="clickable lv3"' + attrs(st, u, a, sl) + ' tabindex="0"' + (aOpen ? "" : " hidden") + '><td class="lv lv3">' + toggle(ks, sl, "activities") + esc(sl) +
+            ' <span class="lv-n">' + nActs(se[1].length) + "</span></td>" + cells(sr) + "</tr>";
+          var acts = se[1].slice().sort(function (x, y) { return (x.ps || "9").localeCompare(y.ps || "9") || String(x.n).localeCompare(String(y.n)); });
+          acts.forEach(function (t, i) {  // level 4: activity
+            var r = Object.assign({ name: t.n, area: a, sub: sl, st: st, work: work, id: t.id, level: "Activity", task: true }, agg([t], u));
             locRows.push(r);
-            if (tOpen) body += '<tr class="clickable lv4" data-a="' + esc(a) + '" data-sl="' + esc(sl) + '" data-st="' + esc(p[0]) + '" data-u="' + esc(p[1]) + '" data-i="' + i + '" tabindex="0">' +
-              '<td class="lv lv4">' + esc(t.n) + (t.id ? ' <span class="lv-n">' + esc(t.id) + "</span>" : "") + "</td>" + cells(r) + "</tr>";
+            if (sOpen) body += '<tr class="clickable lv4"' + attrs(st, u, a, sl) + ' data-i="' + i + '" tabindex="0"><td class="lv lv4">' + esc(t.n) + (t.id ? ' <span class="lv-n">' + esc(t.id) + "</span>" : "") + "</td>" + cells(r) + "</tr>";
           });
-          if (tOpen) actLists[kt] = acts;
+          if (sOpen) actLists[ks] = acts;
         });
       });
     });
@@ -540,14 +527,18 @@
     $("locations").querySelectorAll("tr.clickable").forEach(function (tr) {
       function go() {
         var a = tr.getAttribute("data-a"), sl = tr.getAttribute("data-sl"), st = tr.getAttribute("data-st"), u = tr.getAttribute("data-u");
+        var wk = tr.closest("tbody") && (function (el) { while (el && !el.classList.contains("lv1")) el = el.previousElementSibling; return el && el.querySelector(".lv-w"); })(tr);
+        var title = [st + (wk ? " " + wk.textContent : "") + " (" + u + ")", a, sl].filter(Boolean).join(" · ");
         if (tr.hasAttribute("data-i")) {
-          var acts = actLists["t\u0001" + a + "\u0001" + sl + "\u0001" + st + "\u0001" + u];
-          openTask(acts[+tr.getAttribute("data-i")], { eyebrow: STL, title: [a, sl, st + " (" + u + ")"].join(" · "), sub: ctxSub(), rows: acts, filter: { a: a, sl: sl, st: st, u: u } }, acts);
+          var acts = actLists["s\u0001" + st + "\u0001" + u + "\u0001" + a + "\u0001" + sl];
+          openTask(acts[+tr.getAttribute("data-i")], { eyebrow: STL, title: title, sub: ctxSub(), rows: acts, filter: { a: a, sl: sl, st: st, u: u } }, acts);
           return;
         }
-        drill({ eyebrow: st ? STL : sl ? "Sub-location" : "Area", title: [a, sl, st && st + " (" + u + ")"].filter(Boolean).join(" · "), sub: ctxSub(),
-          rows: R.filter(function (t) { return t.a === a && (!sl || t.sl === sl) && (!st || (t.st === st && t.u === u)); }),
-          filter: st ? { a: a, sl: sl, st: st, u: u } : { a: a, sl: sl || "" } });
+        var f = { st: st, u: u };
+        if (a) f.a = a;
+        if (sl) f.sl = sl;
+        drill({ eyebrow: sl ? "Sub-location" : a ? "Area" : STL, title: title, sub: ctxSub(), filter: f,
+          rows: R.filter(function (t) { return t.st === st && t.u === u && (!a || t.a === a) && (!sl || t.sl === sl); }) });
       }
       tr.addEventListener("click", function (e) { if (!e.target.closest(".tg")) go(); });
       tr.addEventListener("keydown", function (e) {
@@ -566,13 +557,13 @@
       });
     });
     if (focusKey) {
-      var f = Array.prototype.find.call($("locations").querySelectorAll(".tg"), function (b) { return b.getAttribute("data-tg") === focusKey; });
-      if (f) f.focus();
+      var fb = Array.prototype.find.call($("locations").querySelectorAll(".tg"), function (b) { return b.getAttribute("data-tg") === focusKey; });
+      if (fb) fb.focus();
     }
   }
-  $("loc-expand").addEventListener("click", function () {
+  $("loc-expand").addEventListener("click", function () {  // every subtrade · work item and its areas open
     locOpen = new Set();
-    current.forEach(function (t) { locOpen.add("a\u0001" + t.a); locOpen.add("s\u0001" + t.a + "\u0001" + t.sl); });
+    current.forEach(function (t) { var k = t.st + "\u0001" + t.u; locOpen.add("w\u0001" + k); locOpen.add("a\u0001" + k + "\u0001" + t.a); });
     renderLocations(current);
   });
   $("loc-collapse").addEventListener("click", function () { locOpen = new Set(); renderLocations(current); });
@@ -583,7 +574,7 @@
   });
 
   /* ---------- subtrade progress by location: a card per subtrade, grouped by area or sub-location ---------- */
-  var prog = { show: "progress", by: "area" };
+  var prog = { show: "progress", loc: "", sl: "" };
   /* Status, first match wins (the legend under the cards says the same) */
   var PK = {
     missing: { label: "Missing data", ic: "&#8854;" },
@@ -594,7 +585,6 @@
     onTrack: { label: "On track", ic: "&#8599;" },
   };
   var PK_ORDER = ["complete", "onTrack", "behind", "startLate", "finishLate", "missing"];  // the heading ring, going round
-  var FC_SRC = { baseline: "JUI-1A baseline", schedule: "Schedule Finish", mixed: "JUI-1A baseline and Schedule Finish" };
   function pkStatus(g) {
     if (!(g.tq > 0) || !g.peMax) return "missing";
     if (g.done || g.aq >= g.tq) return "complete";
@@ -628,10 +618,13 @@
     var own = top.filter(function (e) { return !siblings.some(function (m) { return m.has(e[0]); }); });
     return { text: (own[0] || top[0])[0], top: top.slice(0, 4) };
   }
-  function pkRows(R) {
-    var whole = (P.data && P.data.location && P.data.location.wholeArea) || "Whole area";
-    function loc(t) { return prog.by === "sub" && t.sl !== whole && t.sl !== t.a ? t.sl : t.a; }
-    function key(t) { return loc(t) + "\u0001" + t.st + "\u0001" + t.u; }
+  /* level 2: an activity's sub-location within its area; area-wide activities go under "Whole area" */
+  function wholeName() { return (P.data && P.data.location && P.data.location.wholeArea) || "Whole area"; }
+  function subOf(t) { var whole = wholeName(); return t.sl && t.sl !== whole && t.sl !== t.a ? t.sl : whole; }
+  function pkRows(R, lvl) {  // lvl "area": one card per area + subtrade + unit; "sub": per sub-location
+    var noSub = (P.data && P.data.noSubtrade) || "Unassigned";
+    var skip = P.data && P.data.progressExclude ? new RegExp(P.data.progressExclude, "i") : null;  // e.g. the PCC subtrades
+    function key(t) { return (lvl === "sub" ? subOf(t) : t.a) + "\u0001" + t.st + "\u0001" + t.u; }
     var m = groupQty(R, key), names = new Map();
     R.forEach(function (t) { var k = key(t); if (!names.has(k)) names.set(k, []); names.get(k).push(t.n); });
     return Array.from(m.entries()).map(function (e) {
@@ -642,83 +635,102 @@
       g.attention = g.status === "finishLate" || g.status === "startLate" || g.status === "behind";
       return g;
     }).filter(function (g) {
+      if (g.st === noSub || (skip && skip.test(g.st))) return false;  // no chart for tasks without a subtrade
       if (prog.show === "all") return true;
-      if (prog.show === "attention") return g.attention || g.status === "missing";
-      return (g.c + g.s) > 0 && !g.done;  // in progress: some work recorded, not every activity complete
+      if (prog.show === "complete") return g.status === "complete";
+      return g.status !== "complete" && ((g.c + g.s) > 0 || g.attention);  // in progress: work recorded or late / behind, not yet complete
     });
   }
-  function renderProgress(R) {
-    var noSub = (P.data && P.data.noSubtrade) || "Unassigned";
-    var skip = P.data && P.data.progressExclude ? new RegExp(P.data.progressExclude, "i") : null;  // e.g. the PCC subtrades
-    var rows = pkRows(R).filter(function (g) { return g.st !== noSub && !(skip && skip.test(g.st)); }), groups = new Map();  // no chart for tasks without a subtrade
+  function byLoc(rows) {  // -> [[loc, cards]] in construction sequence
+    var groups = new Map();
     rows.forEach(function (g) { if (!groups.has(g.loc)) groups.set(g.loc, []); groups.get(g.loc).push(g); });
-    var wide = new Map();  // subtrade + unit -> its parts over every filtered activity
-    groups.forEach(function (list) {
-      var per = {};
-      list.forEach(function (g) { per[g.st] = (per[g.st] || 0) + 1; });
-      list.forEach(function (g) { g.parts = per[g.st] > 1 ? workParts(g.names) : null; });
-      list.forEach(function (g) {
-        if (!g.parts) { g.work = null; return; }
-        var k = g.st + "\u0001" + g.u;
-        if (!wide.has(k)) wide.set(k, workParts(R.filter(function (t) { return t.st === g.st && t.u === g.u; }).map(function (t) { return t.n; })));
-        g.work = workOf(g.parts, list.filter(function (o) { return o !== g && o.st === g.st && o.parts; }).map(function (o) { return o.parts; }), wide.get(k));
-      });
-      var anyWork = list.some(function (g) { return g.work; });
-      list.forEach(function (g) { g.padWork = anyWork && !g.work; });  // keeps the cards' rows aligned
+    function first(l) { return l.reduce(function (m, g) { return g.psMin && (!m || g.psMin < m) ? g.psMin : m; }, null) || "9"; }
+    return Array.from(groups.entries()).sort(function (a, b) { return first(a[1]).localeCompare(first(b[1])) || a[0].localeCompare(b[0]); });
+  }
+  function addWork(list, R) {  // the work item line of each card, where a subtrade has several cards here
+    var per = {}, wide = new Map();  // subtrade + unit -> its parts over every filtered activity
+    list.forEach(function (g) { per[g.st] = (per[g.st] || 0) + 1; });
+    list.forEach(function (g) { g.parts = per[g.st] > 1 ? workParts(g.names) : null; });
+    list.forEach(function (g) {
+      if (!g.parts) { g.work = null; return; }
+      var k = g.st + "\u0001" + g.u;
+      if (!wide.has(k)) wide.set(k, workParts(R.filter(function (t) { return t.st === g.st && t.u === g.u; }).map(function (t) { return t.n; })));
+      g.work = workOf(g.parts, list.filter(function (o) { return o !== g && o.st === g.st && o.parts; }).map(function (o) { return o.parts; }), wide.get(k));
     });
+    var anyWork = list.some(function (g) { return g.work; });
+    list.forEach(function (g) { g.padWork = anyWork && !g.work; });  // keeps the cards' rows aligned
+  }
+  function locBtn(name, list, on, attr, label) {
+    var need = list.filter(function (g) { return g.attention; }).length, done = list.filter(function (g) { return g.status === "complete"; }).length;
+    return '<button type="button" role="tab" class="q-loc' + (label ? " all" : "") + '" ' + attr + '="' + esc(name) + '" aria-selected="' + on + '" tabindex="' + (on ? 0 : -1) + '">' + statusRing(list) +
+      '<span class="q-loc-t"><b>' + esc(label || name) + "</b><small>" + fmtI(list.length) + " " + stl + (list.length === 1 ? "" : "s") + (done ? " · " + fmtI(done) + " complete" : "") + "</small></span>" +
+      (need ? '<span class="q-loc-n" title="' + need + ' need attention">' + fmtI(need) + "</span>" : "") + "</button>";
+  }
+  function renderProgress(R) {
+    var rows = pkRows(R, "area"), order = byLoc(rows);
     var fp = filterParts();  // the title names the page filters in force
     $("prog-ctx").textContent = fp.length ? "(" + fp.join(" · ") + ")" : "";
     $("prog-ctx").title = fp.length ? "Filtered by: " + fp.join(" · ") : "";
     var att = rows.filter(function (g) { return g.attention; }).length;
-    $("prog-desc").textContent = rows.length ? fmtI(rows.length) + " " + stl + (rows.length === 1 ? "" : "s") + " in " + fmtI(groups.size) + (prog.by === "sub" ? " locations" : " areas") + " · " + fmtI(att) + " need attention" : "";
+    $("prog-desc").textContent = rows.length ? fmtI(rows.length) + " " + stl + (rows.length === 1 ? "" : "s") + " in " + fmtI(order.length) + " area" + (order.length === 1 ? "" : "s") + " · " + fmtI(att) + " need attention" : "";
     if (!rows.length) {
       $("prog-locs").innerHTML = "";
-      $("progress").innerHTML = '<div class="empty">' + (prog.show === "attention" ? "Nothing needs attention for these filters." : prog.show === "all" ? "No " + stl + " matches these filters." : "No " + stl + " is in progress for these filters.") + "</div>";
+      $("prog-subs-wrap").hidden = true;
+      $("progress").innerHTML = '<div class="empty">' + (prog.show === "complete" ? "No " + stl + " is complete for these filters." : prog.show === "all" ? "No " + stl + " matches these filters." : "No " + stl + " is in progress for these filters.") + "</div>";
       return;
     }
-    var order = Array.from(groups.entries()).sort(function (a, b) {
-      var sa = a[1].reduce(function (m, g) { return g.psMin && (!m || g.psMin < m) ? g.psMin : m; }, null) || "9";
-      var sb = b[1].reduce(function (m, g) { return g.psMin && (!m || g.psMin < m) ? g.psMin : m; }, null) || "9";
-      return sa.localeCompare(sb) || a[0].localeCompare(b[0]);  // in construction sequence
-    });
-    // one location at a time: the Area filter's area when grouping by area, else the one picked, else the first
+    // level 1, one area at a time: the Area filter's area, else the one picked, else the first
     var names = order.map(function (ge) { return ge[0]; });
-    if (prog.by === "area" && vals("a").length === 1 && names.indexOf(F.a) >= 0) prog.loc = F.a;
-    if (names.indexOf(prog.loc) < 0) prog.loc = names[0];
-    $("prog-locs").innerHTML = order.map(function (ge) {
-      var list = ge[1], need = list.filter(function (g) { return g.attention; }).length, done = list.filter(function (g) { return g.status === "complete"; }).length, on = ge[0] === prog.loc;
-      return '<button type="button" role="tab" class="q-loc" data-loc="' + esc(ge[0]) + '" aria-selected="' + on + '" tabindex="' + (on ? 0 : -1) + '">' + statusRing(list) +
-        '<span class="q-loc-t"><b>' + esc(ge[0]) + "</b><small>" + fmtI(list.length) + " " + stl + (list.length === 1 ? "" : "s") + (done ? " · " + fmtI(done) + " complete" : "") + "</small></span>" +
-        (need ? '<span class="q-loc-n" title="' + need + ' need attention">' + fmtI(need) + "</span>" : "") + "</button>";
-    }).join("");
-    var ge = order[names.indexOf(prog.loc)];
-    var list = ge[1].sort(function (x, y) { return (x.psMin || "9").localeCompare(y.psMin || "9") || x.st.localeCompare(y.st); });
+    if (vals("a").length === 1 && names.indexOf(F.a) >= 0) prog.loc = F.a;
+    if (names.indexOf(prog.loc) < 0) { prog.loc = names[0]; prog.sl = ""; }
+    $("prog-locs").innerHTML = order.map(function (ge) { return locBtn(ge[0], ge[1], ge[0] === prog.loc, "data-loc"); }).join("");
+    var areaList = order[names.indexOf(prog.loc)][1];
+    // level 2: the sub-locations inside that area ("" = the whole area, its subtrades summed)
+    var RA = R.filter(function (t) { return t.a === prog.loc; }), subs = byLoc(pkRows(RA, "sub")), sn = subs.map(function (ge) { return ge[0]; });
+    if (vals("sl").length === 1 && sn.indexOf(F.sl) >= 0) prog.sl = F.sl;
+    if (sn.indexOf(prog.sl) < 0) prog.sl = "";
+    var hasSubs = subs.length > 1 || (subs.length === 1 && sn[0] !== wholeName());
+    $("prog-subs-wrap").hidden = !hasSubs;
+    $("prog-subs").innerHTML = hasSubs ? locBtn("", areaList, !prog.sl, "data-sl", "All of " + prog.loc) +
+      subs.map(function (ge) { return locBtn(ge[0], ge[1], ge[0] === prog.sl, "data-sl"); }).join("") : "";
+    var list = (prog.sl ? subs[sn.indexOf(prog.sl)][1] : areaList).sort(function (x, y) { return (x.psMin || "9").localeCompare(y.psMin || "9") || x.st.localeCompare(y.st); });
+    addWork(list, R);
     var done = list.filter(function (g) { return g.status === "complete"; }).length, need = list.filter(function (g) { return g.attention; }).length, miss = list.filter(function (g) { return g.status === "missing"; }).length;
-    $("progress").innerHTML = '<div class="pk-group pk-one"><div class="pk-gh"><h3>' + esc(ge[0]) + "</h3><span>" + fmtI(list.length) + " " + stl + (list.length === 1 ? "" : "s") + "</span>" +
+    var crumb = prog.sl ? '<span class="pk-crumb">›</span><span class="pk-sl">' + esc(prog.sl) + "</span>" : hasSubs ? '<span class="pk-crumb">›</span><span class="muted">all sub-locations</span>' : "";
+    $("progress").innerHTML = '<div class="pk-group pk-one"><div class="pk-gh"><h3>' + esc(prog.loc) + crumb + "</h3><span>" + fmtI(list.length) + " " + stl + (list.length === 1 ? "" : "s") + "</span>" +
       '<span class="pk-sum">' + statusRing(list) + fmtI(done) + " of " + fmtI(list.length) + " complete" + (need ? ' · <b class="neg">' + fmtI(need) + " need" + (need === 1 ? "s" : "") + " attention</b>" : "") + (miss ? ' · <b class="muted">' + fmtI(miss) + " missing data</b>" : "") + "</span></div>" +
       '<div class="pk-cols">' + list.map(pkCard).join("") + "</div></div>";
     $("progress").querySelectorAll(".pk-col").forEach(function (el) {
       el.addEventListener("click", function () {
-        var lc = el.getAttribute("data-loc"), st = el.getAttribute("data-st"), u = el.getAttribute("data-u"), wk = el.querySelector(".pk-work");
-        var whole = (P.data && P.data.location && P.data.location.wholeArea) || "Whole area";
-        drill({ eyebrow: STL + " progress", title: st + (wk ? " · " + wk.textContent : "") + " · " + lc + " (" + u + ")", sub: ctxSub(), filter: null,
-          rows: R.filter(function (t) { var l = prog.by === "sub" && t.sl !== whole && t.sl !== t.a ? t.sl : t.a; return l === lc && t.st === st && t.u === u; }) });
+        var st = el.getAttribute("data-st"), u = el.getAttribute("data-u"), wk = el.querySelector(".pk-work");
+        drill({ eyebrow: STL + " progress", title: (wk && wk.textContent.trim() ? el.querySelector(".pk-name b").textContent + " · " : "") + st + " · " + prog.loc + (prog.sl ? " › " + prog.sl : "") + " (" + u + ")", sub: ctxSub(), filter: null,
+          rows: RA.filter(function (t) { return (!prog.sl || subOf(t) === prog.sl) && t.st === st && t.u === u; }) });
       });
     });
   }
-  // the location picker: a click shows that location; picking another area than the Area filter's clears the filter
-  $("prog-locs").addEventListener("click", function (e) {
-    var b = e.target.closest(".q-loc");
-    if (!b) return;
-    prog.loc = b.getAttribute("data-loc");
-    if (prog.by === "area" && F.a && vals("a").indexOf(prog.loc) < 0) { F.a = ""; render(); } else renderProgress(current);
-    var nb = $("prog-locs").querySelector('[aria-selected="true"]'); if (nb) nb.focus();
+  // the pickers: a click shows that area / sub-location; picking one outside the page filter clears that filter
+  function pickNav(id, attr, pick) {
+    $(id).addEventListener("click", function (e) {
+      var b = e.target.closest(".q-loc");
+      if (!b) return;
+      if (pick(b.getAttribute(attr))) render(); else renderProgress(current);
+      var nb = $(id).querySelector('[aria-selected="true"]'); if (nb) nb.focus();
+    });
+    $(id).addEventListener("keydown", function (e) {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      var bs = Array.prototype.slice.call($(id).querySelectorAll(".q-loc")), i = bs.findIndex(function (b) { return b.getAttribute("aria-selected") === "true"; });
+      var nb = bs[(i + (e.key === "ArrowRight" ? 1 : bs.length - 1)) % bs.length];
+      if (nb) { e.preventDefault(); nb.click(); }
+    });
+  }
+  pickNav("prog-locs", "data-loc", function (v) {
+    if (v !== prog.loc) prog.sl = "";
+    prog.loc = v;
+    if (F.a && vals("a").indexOf(v) < 0) { F.a = ""; F.sl = ""; return true; }
   });
-  $("prog-locs").addEventListener("keydown", function (e) {
-    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-    var bs = Array.prototype.slice.call($("prog-locs").querySelectorAll(".q-loc")), i = bs.findIndex(function (b) { return b.getAttribute("aria-selected") === "true"; });
-    var nb = bs[(i + (e.key === "ArrowRight" ? 1 : bs.length - 1)) % bs.length];
-    if (nb) { e.preventDefault(); nb.click(); }
+  pickNav("prog-subs", "data-sl", function (v) {
+    prog.sl = v;
+    if (F.sl && vals("sl").indexOf(v) < 0) { F.sl = ""; return true; }
   });
 
   /* ---------- physical progress by construction phase (the master schedule's "Construction Phase"
@@ -827,25 +839,28 @@
     var vs = d == null ? "" : Math.abs(d) < 0.05 ? "on plan" : (d > 0 ? "+" : "−") + Math.abs(d).toFixed(1).replace(/\.0$/, "") + "%";
     function kv(l, v, cls, sub) { return '<div class="pk-kv"><span>' + l + '</span><span class="' + (cls || "") + '">' + v + (sub ? '<small class="' + (cls || "") + '">' + sub + "</small>" : "") + "</span></div>"; }
     var dates = "";
-    if (g.asMin) dates += kv("Started", fmtD(g.asMin, true));
-    else if (g.psMin) dates += kv("Planned start", fmtD(g.psMin, true), g.psMin < TODAY ? "late" : "", g.psMin < TODAY ? daysWord(TN_ - dnum(g.psMin)) + " late" : "starts in " + daysWord(dnum(g.psMin) - TN_));
-    else dates += kv("Start", DASH);
-    if (g.done && g.aeMax) dates += kv("Finished", fmtD(g.aeMax, true));
+    // baseline from P6 baselineStartDate / baselineEndDate, actuals from actualStartDate / actualEndDate,
+    // forecast finish = the latest plannedEndDate (the working plan), with how far it is from today
+    dates += kv("Baseline Start", g.bsMin ? fmtD(g.bsMin, true) : DASH);
+    dates += kv("Actual Start", g.asMin ? fmtD(g.asMin, true) : DASH, !g.asMin && g.bsMin && g.bsMin < TODAY ? "late" : "",
+      g.asMin ? "" : g.bsMin && g.bsMin < TODAY ? daysWord(TN_ - dnum(g.bsMin)) + " late" : "not started");
+    dates += kv("Baseline End", g.beMax ? fmtD(g.beMax, true) : DASH);
+    if (g.done) dates += kv("Actual Finish", g.aeMax ? fmtD(g.aeMax, true) : DASH);
     else if (g.peMax) {
       var dd = dnum(g.peMax) - TN_;
-      dates += kv("Planned finish", fmtD(g.peMax, true), dd < 0 ? "late" : dd <= 7 ? "soon" : "", dd < 0 ? daysWord(-dd) + " overdue" : dd === 0 ? "due today" : dd === 1 ? "due tomorrow" : "due in " + daysWord(dd));
-    } else dates += kv("Finish", DASH);
-    if (!g.done) dates += kv("Forecast", g.fcMax ? fmtD(g.fcMax, true) : DASH, g.fcMax && g.peMax && g.fcMax > g.peMax ? "late" : "", g.fcMax ? FC_SRC[g.fcSrc] || "" : "no forecast date");
+      dates += kv("Forecast Finish", fmtD(g.peMax, true), dd < 0 ? "late" : dd <= 7 ? "soon" : "", dd < 0 ? daysWord(-dd) + " overdue" : dd === 0 ? "due today" : dd === 1 ? "due tomorrow" : "due in " + daysWord(dd));
+    } else dates += kv("Forecast Finish", DASH);
     var missing = st === "missing";
     return '<button type="button" class="pk-col pk-' + st + '" data-loc="' + esc(g.loc) + '" data-st="' + esc(g.st) + '" data-u="' + U + '" aria-label="' +
       esc(g.st + (g.work ? " (" + g.work.text + ")" : "") + " in " + g.loc + ": " + PK[st].label + ", " + fmtP(g.pct) + " of scope against " + fmtP(g.ptdPct) + " planned. Show the activities") + '">' +
-      '<div class="pk-name"><b>' + esc(g.st) + '</b> <span class="pk-unit' + (noUnit ? " warn" : "") + '">' + (noUnit ? "no unit" : U.toLowerCase()) + "</span>" +
-      (g.work ? '<span class="pk-work" title="' + esc("From the activity names: " + g.work.top.map(function (w) { return w[0] + " (" + w[1] + ")"; }).join(", ")) + '">' + esc(g.work.text) + "</span>" : g.padWork ? '<span class="pk-work" aria-hidden="true">&nbsp;</span>' : "") + "</div>" +
+      // the work item (Concreting, Reinforcement ...) leads where there is one, its subtrade under it
+      '<div class="pk-name"><b' + (g.work ? ' title="' + esc("From the activity names: " + g.work.top.map(function (w) { return w[0] + " (" + w[1] + ")"; }).join(", ")) + '"' : "") + ">" + esc(g.work ? g.work.text : g.st) + '</b> <span class="pk-unit' + (noUnit ? " warn" : "") + '">' + (noUnit ? "no unit" : U) + "</span>" +
+      (g.work ? '<span class="pk-work">' + esc(g.st) + "</span>" : g.padWork ? '<span class="pk-work" aria-hidden="true">&nbsp;</span>' : "") + "</div>" +
       '<span class="pk-pill pk-' + st + '"><i aria-hidden="true">' + PK[st].ic + "</i>" + PK[st].label + "</span>" +
       pkDonut(g) +
       (missing ? '<div class="pk-planl">No scope or planned dates in the source</div>'
         : '<div class="pk-planl">Plan <b>' + fmtP(g.ptdPct) + '</b> <span class="pk-vs">' + vs + "</span></div>") +
-      '<div class="pk-rows">' + kv("Scope", missing ? DASH : fmtN(g.tq) + " " + (noUnit ? "" : U.toLowerCase())) + kv("Plan to date", missing ? DASH : fmtN(g.ptd)) +
+      '<div class="pk-rows">' + kv("Scope", missing ? DASH : fmtN(g.tq) + " " + (noUnit ? "" : U)) + kv("Plan to date", missing ? DASH : fmtN(g.ptd)) +
       kv("Actual to date", missing ? DASH : "<b>" + fmtN(g.aq) + "</b>") + '<div class="pk-sep"></div>' + dates +
       '<div class="pk-n">' + fmtI(g.n) + " activit" + (g.n === 1 ? "y" : "ies") + "</div></div></button>";
   }
@@ -859,7 +874,6 @@
     });
   }
   progSeg("prog-show", "show");
-  progSeg("prog-by", "by");
   var TN_ = TODAY_N;
   function statusPill(t) {
     return '<span class="pill ' + t.g + '">' + STATUS[t.g] + "</span>" + (t.od ? ' <span class="pill overdue">Overdue</span>' : "");
@@ -1009,7 +1023,7 @@
       "<div><dt>Actual per day</dt><dd>" + (t.ar ? fmtN(t.ar) + " " + U + " × " + fmtI(t.ad) + " days" : DASH) + "</dd></div>" +
       "<div><dt>Actual window</dt><dd>" + (t.ax ? fmtD(t.as) + " – " + fmtD(t.ax) + (done ? "" : " (today)") : DASH) + "</dd></div></dl>";
     h += '<div class="sec-h">Details</div><dl class="dl">' +
-      [[STL, t.st], ["Trade", STL === "Trade" ? false : t.tr], ["Area", t.a], ["Sub-location", t.sl], ["Location in VisiLean", t.loc], ["Owner", t.o], ["Organisation", t.org], ["Planned completion week", t.wk], ["Schedule start (custom field)", t.ss ? fmtD(t.ss) + (t.sf && t.ss > t.sf ? " ⚠ after the schedule finish" : "") : null], ["Schedule finish (custom field)", t.sf ? fmtD(t.sf) : null], ["Forecast finish", t.fc ? fmtD(t.fc) + (t.fs === "baseline" ? " (JUI-1A baseline)" : " (Schedule Finish)") : null], ["Status in VisiLean", t.s]]
+      [[STL, t.st], ["Trade", STL === "Trade" ? false : t.tr], ["Area", t.a], ["Sub-location", t.sl], ["Location in VisiLean", t.loc], ["Owner", t.o], ["Organisation", t.org], ["Planned completion week", t.wk], ["Schedule start (custom field)", t.ss ? fmtD(t.ss) + (t.sf && t.ss > t.sf ? " ⚠ after the schedule finish" : "") : null], ["Schedule finish (custom field)", t.sf ? fmtD(t.sf) : null], ["Forecast finish", t.fc ? fmtD(t.fc) + (t.fs === "baseline" ? " (P6 baseline)" : " (Schedule Finish)") : null], ["Status in VisiLean", t.s]]
         .filter(function (f) { return f[1] !== false; })  // no second Trade row when the subtrade is the trade
         .map(function (f) { return "<div><dt>" + f[0] + "</dt><dd>" + esc(f[1] == null || f[1] === "" ? DASH : f[1]) + "</dd></div>"; }).join("") + "</dl>";
     h += '<div class="sec-h">History <span>' + fmtI(t.h.length) + " event" + (t.h.length === 1 ? "" : "s") + ", newest first</span></div>";

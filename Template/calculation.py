@@ -255,6 +255,7 @@ def table_tasks(rows: list[dict], data: dict, src: dict | None = None) -> list[d
             "quantityUnits": units,
             "percentComplete": (100 if r.get("status") == "Complete" else max(0, min(100, r.get("percentComplete") or 0))) if src and src.get("actualFromPercent") else r.get("percentComplete"),
             "baselineEnd": _iso(parse_date(r.get("baselineEndDate"))) if src and src.get("forecast") == "baseline" else None,
+            "baselineStart": _iso(parse_date(r.get("baselineStartDate"))), "baselineFinish": _iso(parse_date(r.get("baselineEndDate"))),
             "area": area, "subLocation": sub,
             "scheduleStart": _iso(parse_date((r.get("customField") or {}).get(sched.get("start", "Schedule Start")))),
             "scheduleFinish": _iso(parse_date((r.get("customField") or {}).get(sched.get("finish", "Schedule Finish")))),
@@ -388,6 +389,7 @@ def compute(tables: dict, data: dict, today: date) -> dict:
             "tq": t["totalQuantity"], "aq": t["actualQuantity"], "pc": t.get("percentComplete"),
             "ps": ps, "pe": pe, "pr": (t["totalQuantity"] / pdays) if pdays else 0,
             "as": t.get("actualStartDate"), "ae": t.get("actualEndDate"),
+            "bs": t.get("baselineStart"), "be": t.get("baselineFinish"),
             "ax": w[1].isoformat() if w else None, "ar": (t["actualQuantity"] / adays) if adays else 0,
             "od": bool(pe and pe < today.isoformat() and t.get("status") != "Complete"),
             "sd": delay_days(ps, t.get("actualStartDate"), today),
@@ -963,6 +965,27 @@ FOURD_PATCHES = [
      "    const [key, label, v] = category(i);\n"
      "    if (!eVS[i] || key === \"unl\") { setM(solid, i, false); setM(ghost, i, false); continue; }\n"
      "    if (!counts.has(key))", 1),
+    # Baseline / Planned / Actual colour modes: the 4D plan's not started / in progress / completed on the
+    # slider date, from the baseline, planned or actual dates; and no right panel until an element is selected
+    ("baseline and actual modes", '<button data-m="plan" aria-pressed="true">4D plan</button>',
+     '<button data-m="base">Baseline</button><button data-m="plan" aria-pressed="true">Planned</button><button data-m="act">Actual</button>', 1),
+    ("no right panel", 'function drawerIntro() {\n  $("drawer").innerHTML = `<div class="sec"><span class="eyebrow">How to check</span>\n    <p class="hint" style="font-size:13px;color:var(--ink)">Select an element to see its link properties and the VisiLean activities it belongs to. Select an activity to isolate every element linked to it.</p>\n    <p class="hint">Use <b>4D plan</b> with the date slider to watch the structure build in schedule order, and <b>Status</b> to compare against what site has reported.</p>\n    <p class="hint">Elements are drawn as their bounding boxes, so curved and sloping members look blocky. ${D.meta.skipped} site-wide sheets are not drawn.</p></div>`;\n}\n', '// baseline / actual window of each element from its activities (tasks [.., bs, be, as, ae]); actual\n// finish only once every linked activity has one. The slider also spans the baseline dates.\nconst eBS = new Int32Array(N), eBE = new Int32Array(N), eAS = new Int32Array(N), eAE = new Int32Array(N);\nfor (let i = 0; i < N; i++) {\n  const ts = D.wpTasks[at(i, 5)] || []; let bs = 0, be = 0, as = 0, ae = 0, all = ts.length > 0;\n  for (const t of ts) { const T = D.tasks[t];\n    if (T[5] && (!bs || T[5] < bs)) bs = T[5]; if (T[6] && T[6] > be) be = T[6];\n    if (T[7] && (!as || T[7] < as)) as = T[7]; if (T[8]) { if (T[8] > ae) ae = T[8]; } else all = false; }\n  eBS[i] = bs; eBE[i] = be; eAS[i] = as; eAE[i] = all ? ae : 0;\n  if (eHas[i] && bs) dMin = Math.min(dMin, bs); if (eHas[i] && be) dMax = Math.max(dMax, be);\n}\n// no element selected: no right panel, the model takes its width\nfunction drawerIntro() { $("drawer").textContent = ""; document.documentElement.classList.add("vl-nosel"); }\n', 1),
+    ("baseline and actual states", '  const k = m === "module" ? 1 : m === "level" ? 3 : m === "group" ? 4 : 6;\n', '  if (m === "base" || m === "act") {        // the same three states as the 4D plan, on baseline or actual dates\n    if (!eHas[i]) return ["unl", "Not linked", "--m-unlinked"];\n    const w = m === "base" ? " (baseline)" : " (actual)";\n    if (m === "base") {\n      if (!eBS[i] || st.date < eBS[i]) return ["ns", "Not started" + w, null];\n      if (st.date <= eBE[i]) return ["ip", "In progress" + w, "--vl-start"];\n      return ["dn", "Completed" + w, "--vl-completed"];\n    }\n    const d = Math.min(st.date, today);         // nothing is actual after today\n    if (eAE[i] && eAE[i] < d) return ["dn", "Completed" + w, "--vl-completed"];\n    const started = eAS[i] && eAS[i] <= d;      // delayed: not finished though its planned finish has passed, or not started though its planned start has\n    if (eEnd[i] < d || (!started && eStart[i] < d)) return ["dl", "Delayed (behind plan)", "--m-delay"];\n    if (started) return ["ip", "In progress" + w, "--vl-start"];\n    return ["ns", "Not started" + w, null];\n  }\n  const k = m === "module" ? 1 : m === "level" ? 3 : m === "group" ? 4 : 6;\n', 1),
+    ("baseline and actual legend", 'plan: ["dn", "ip", "ns"]', 'plan: ["dn", "ip", "ns"], base: ["dn", "ip", "ns"], act: ["dn", "dl", "ip", "ns"]', 1),
+    ("delay colour", "--m-ghost:#9aa6b0;", "--m-ghost:#9aa6b0; --m-delay:#FF7261;", 1),
+    ("baseline and actual colours", '(st.mode !== "plan" && st.mode !== "status" && st.mode !== "link")',
+     '!["plan", "base", "act", "status", "link"].includes(st.mode)', 1),
+    ("baseline and actual date hint", '  $("dateSec").style.opacity = (st.mode === "plan" || st.mode === "status") ? 1 : .45;\n  $("dateHint").textContent = st.mode === "status" ? "Colours show each element\'s VisiLean status on the snapshot date, rolled up from its linked activities. The slider only changes the activity list."\n    : "Elements build up as their linked activities reach their planned finish.";\n', '  $("dateSec").style.opacity = ["plan", "base", "act", "status"].includes(st.mode) ? 1 : .45;\n  $("dateHint").textContent = st.mode === "status" ? "Colours show each element\'s VisiLean status on the snapshot date, rolled up from its linked activities. The slider only changes the activity list."\n    : st.mode === "base" ? "Elements build up as their linked activities reach their baseline finish."\n    : st.mode === "act" ? "Elements build up as their linked activities actually start and finish (nothing after today)."\n    : "Elements build up as their linked activities reach their planned finish.";\n', 1),
+    ("play keeps baseline / actual", 'if (st.mode !== "plan") $("mode")', 'if (!["plan", "base", "act"].includes(st.mode)) $("mode")', 1),
+    ("panel only when selected", '  st.sel = i; const dr = $("drawer");\n',
+     '  st.sel = i; const dr = $("drawer"); document.documentElement.classList.toggle("vl-nosel", i < 0);\n', 1),
+    ("panel only when selected (css)", '[hidden]{display:none!important}\n',
+     '[hidden]{display:none!important}\n.vl-nosel .drawer-wrap{display:none}\n@media (min-width:1101px){.vl-nosel .main{grid-template-columns:300px minmax(0,1fr)}}\n', 1),
+    ("element baseline and actual windows",
+     '      <dt>Plan window</dt><dd>${eHas[i] ? `${fmt(eStart[i])} \u2192 ${fmt(eEnd[i])}` : "\u2014"}</dd>\n',
+     '      <dt>Baseline</dt><dd>${eBS[i] ? `${fmt(eBS[i])} \u2192 ${fmt(eBE[i])}` : "\u2014"}</dd>\n'
+     '      <dt>Plan window</dt><dd>${eHas[i] ? `${fmt(eStart[i])} \u2192 ${fmt(eEnd[i])}` : "\u2014"}</dd>\n'
+     '      <dt>Actual</dt><dd>${eAS[i] ? `${fmt(eAS[i])} \u2192 ${eAE[i] ? fmt(eAE[i]) : "in progress"}` : "not started"}</dd>\n', 1),
 ]
 
 
@@ -1076,6 +1099,14 @@ def fourd_refresh(html: str, tree: dict, snapshot: str, marks: dict | None = Non
     d["meta"]["snapshot"] = snapshot
     n_tasks = len(d.get("tasks") or [])  # the viewer's own activities, before the name links add theirs
     names = _fourd_name_links(d, tree, marks or {}, set(missing), ps_i, pe_i, epoch)
+    # every activity (the viewer's own and the name-linked ones) also gets its baseline and actual
+    # days, for the Baseline and Actual colour modes: [.., status, bs, be, as, ae]
+    by_any = {**{("#" + str(n[5])): n for n in N if not n[2]}, **by}
+    for t in d.get("tasks") or []:
+        n = by_any.get(t[0])
+        del t[5:]
+        t.extend([(n[9 + WBS_DATES.index(k)] + epoch if n is not None and n[9 + WBS_DATES.index(k)] is not None else None)
+                  for k in ("baselineStartDate", "baselineEndDate", "actualStartDate", "actualEndDate")])
     text = json.dumps(d, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     out = html[:m.start(2)] + text + html[m.end(2):]
     return out, {"tasks": n_tasks, "updated": updated, "statusChanged": changed, "missing": missing[:20],

@@ -374,7 +374,7 @@ def build_project(cfg: dict, assets: Assets, mode: str, run_date: date, now: dat
         assets.calc.apply_forecast(m, tables["tasks"], ((m["scurve"] or {}).get("join") or {}).get("rows"))
         assets.calc.apply_critical(m, tables["tasks"], ((m["scurve"] or {}).get("join") or {}).get("rows"))
         assets.calc.write_tables(tables, os.path.join(DATA_DIR, key), os.path.join(out_dir, "tables"))
-        log("%s: forecast finish from the JUI-1A baseline for %d activities, from Schedule Finish for %d"
+        log("%s: forecast finish from the P6 baseline for %d activities, from Schedule Finish for %d"
             % (key, m["totals"]["forecastBaseline"], m["totals"]["forecastSchedule"]))
         m["progress"] = site_progress(tables["tasks"])
         publish_model_images()
@@ -647,8 +647,15 @@ def build_project(cfg: dict, assets: Assets, mode: str, run_date: date, now: dat
             % (key, t["tasks"], t["weighted"], t["baselineDays"], t["plannedDays"], t["actualDays"], t["joinBoth"], t["joinMasterOnly"], t["joinLinkedOnly"], key, key))
         return m
 
+    # Every page from the master schedule (Quantity tracking via quantitySource, Workforce via
+    # workforce.taskFeed "scurve"): the project's own feed would go unused, so it is not fetched and
+    # the master schedule's single download (and its one token) serves as the main feed too.
+    master_only = bool(qsrc) and (not cfg.get("workforce") or cfg["workforce"].get("taskFeed") == "scurve")
+    main_key = scurve_source(cfg)["key"] if master_only else key
+    if master_only:
+        log("%s: every page reads the master schedule (%s): no separate project feed" % (key, cfg["scurve"].get("title") or main_key))
     try:
-        origin, rows, data_as_of = F.fetch_raw(cfg, mode, now_iso, log)
+        origin, rows, data_as_of = master_rows() if master_only else F.fetch_raw(cfg, mode, now_iso, log)
         today = resolve_today(origin, run_date, data_as_of)
         metrics = compute(rows)
         origin, data_as_of = meta_src.get("origin", origin), meta_src.get("dataAsOf", data_as_of)
@@ -657,7 +664,7 @@ def build_project(cfg: dict, assets: Assets, mode: str, run_date: date, now: dat
     except F.TokenRejected as e:
         token_rejected, state, error = True, "unavailable", str(e)
         log("::error title=%s token rejected::%s" % (key, e))
-        cached = F.read_cache(key)
+        cached = F.read_cache(main_key)
         if cached:
             data_as_of, origin, state = cached[0], "cache", "stale"
             today = resolve_today("cache", run_date, data_as_of)

@@ -1,7 +1,9 @@
 {
   "key": "JUI",
   "title": "JUI01",
-  "projectId": "5C57A386-D0F3-E63B-F076-8CD9CE218042",
+  "_projectId": "The JUI-1A P6 master schedule, the same project as scurve: every page reads it (Quantity tracking via display.quantitySource, Workforce via workforce.taskFeed), so the build fetches it once with its one token (tokenKey JUI-1A: secret VL_TOKEN_JUI_1A, or tokens.json \"JUI-1A\"). The former quantity tracker project 5C57A386-... is no longer read.",
+  "projectId": "F7126A24-1E22-0186-8A88-E9BC72BFF388",
+  "tokenKey": "JUI-1A",
   "facts": [],
   "scurve": {
     "_comment": "Second page: the weightage S-curve from the master schedule project. Its token is found under tokenKey (secret VL_TOKEN_JUI_1A, or tokens.json \"JUI-1A\").",

@@ -1,7 +1,9 @@
 {
   "key": "JUI02",
   "title": "JUI02",
-  "projectId": "0F5F0EDC-2A48-0056-8D6E-23CF2B90CA4B",
+  "_projectId": "The JUI02 P6 master schedule, the same project as scurve: every page reads it (Quantity tracking via display.quantitySource, Workforce via workforce.taskFeed), so the build fetches it once with its one token (tokenKey JUI02-P6: secret VL_TOKEN_JUI02_P6, or tokens.json \"JUI02-P6\"). The former quantity tracker project 0F5F0EDC-... is no longer read.",
+  "projectId": "559DA3B6-053C-3AC8-5048-9A2BE2B9F9FC",
+  "tokenKey": "JUI02-P6",
   "facts": [],
   "scurve": {
     "_comment": "Second page: the weightage S-curve from the JUI02 P6 master schedule. Its token is found under tokenKey (secret VL_TOKEN_JUI02_P6, or tokens.json \"JUI02-P6\").",
@@ -11,10 +13,12 @@
     "extraQuery": "IncludeStatusChange=true&IncludeReschedule=true&IncludeQuantities=true&IncludeOther=true"
   },
   "workforce": {
-    "_comment": "Workforce page: VisiLean's type=workForce feed for this same project (the JUI02 quantity tracker), using its own token (secret VL_TOKEN_JUI02, or tokens.json \"JUI02\").",
+    "_comment": "Workforce page: VisiLean's type=workForce feed of the JUI02 P6 master schedule (the scurve project and its token JUI02-P6), matched to the master schedule's activities (taskFeed scurve) and kept to the activities under the WBS node named in wbs (JUI02-DLR > DLR-<month> > shift > category > labour type). Empty until labour is recorded there.",
     "title": "JUI02 daily labour report",
-    "projectId": "0F5F0EDC-2A48-0056-8D6E-23CF2B90CA4B",
-    "tokenKey": "JUI02"
+    "projectId": "559DA3B6-053C-3AC8-5048-9A2BE2B9F9FC",
+    "tokenKey": "JUI02-P6",
+    "taskFeed": "scurve",
+    "wbs": "JUI02-DLR"
   },
   "display": {
     "_logic": "Critical path page (page: false hides the tab; the activity drawers still list each activity's predecessors and successors): the master schedule's relationships (type=taskRelationship, same project and token as the S-curve) scheduled from today, see calculation.py schedule_logic. target: the finish float is measured against (planned | baseline); nearCritical: float up to this many days; highFloat / longDuration: logic check limits in days; calendarGap: a planned start up to this many days after its predecessors allow still follows them",
@@ -38,6 +42,15 @@
         {"key": "L4", "label": "L4", "name": "Functional performance test", "tag": "blue", "pattern": "\\bL\\s*-?\\s*4\\b"},
         {"key": "L5", "label": "L5", "name": "Integrated systems test (IST)", "tag": "white", "pattern": "\\bL\\s*-?\\s*5\\b|\\bIST\\b"}
       ]
+    },
+    "_quantitySource": "Quantity tracking page from the JUI02 P6 master schedule (the scurve feed), as for JUI01: total quantity and unit from the task's own totalQuantity / quantityUnits (the 'Units' placeholder and blank units left out), actual quantity = total x percent complete (100 once Complete), trade from the task's trade (subtradeColumn), area = the Building custom field and sub-location the next level of the location; forecast finish = the activity's own baseline finish",
+    "quantitySource": {
+      "feed": "scurve",
+      "excludeUnits": ["Units", ""],
+      "actualFromPercent": true,
+      "subtradeColumn": "trade",
+      "location": {"areaField": "Building", "delimiter": " > ", "subLevels": 1},
+      "forecast": "baseline"
     },
     "_subtradeColumn": "JUI02 has no Subtrade custom field: the task's VisiLean trade is used in its place, and the page calls it Trade",
     "subtradeColumn": "trade",
