@@ -574,7 +574,7 @@
   });
 
   /* ---------- subtrade progress by location: a card per subtrade, grouped by area or sub-location ---------- */
-  var prog = { show: "progress", loc: "", sl: "" };
+  var prog = { show: "progress", loc: "", sl: [] };  // sl: the sub-locations picked (none = all of the area)
   /* Status, first match wins (the legend under the cards says the same) */
   var PK = {
     missing: { label: "Missing data", ic: "&#8854;" },
@@ -682,56 +682,68 @@
     // level 1, one area at a time: the Area filter's area, else the one picked, else the first
     var names = order.map(function (ge) { return ge[0]; });
     if (vals("a").length === 1 && names.indexOf(F.a) >= 0) prog.loc = F.a;
-    if (names.indexOf(prog.loc) < 0) { prog.loc = names[0]; prog.sl = ""; }
+    if (names.indexOf(prog.loc) < 0) { prog.loc = names[0]; prog.sl = []; }
     $("prog-locs").innerHTML = order.map(function (ge) { return locBtn(ge[0], ge[1], ge[0] === prog.loc, "data-loc"); }).join("");
     var areaList = order[names.indexOf(prog.loc)][1];
     // level 2: the sub-locations inside that area ("" = the whole area, its subtrades summed)
     var RA = R.filter(function (t) { return t.a === prog.loc; }), subs = byLoc(pkRows(RA, "sub")), sn = subs.map(function (ge) { return ge[0]; });
-    if (vals("sl").length === 1 && sn.indexOf(F.sl) >= 0) prog.sl = F.sl;
-    if (sn.indexOf(prog.sl) < 0) prog.sl = "";
+    var fsl = vals("sl").filter(function (v) { return sn.indexOf(v) >= 0; });
+    if (fsl.length && !prog.sl.length) prog.sl = fsl;  // the page's Sub-location filter, when nothing is picked here
+    prog.sl = prog.sl.filter(function (v) { return sn.indexOf(v) >= 0; });
+    var slSet = prog.sl.length ? new Set(prog.sl) : null;
     var hasSubs = subs.length > 1 || (subs.length === 1 && sn[0] !== wholeName());
     $("prog-subs-wrap").hidden = !hasSubs;
-    $("prog-subs").innerHTML = hasSubs ? locBtn("", areaList, !prog.sl, "data-sl", "All of " + prog.loc) +
-      subs.map(function (ge) { return locBtn(ge[0], ge[1], ge[0] === prog.sl, "data-sl"); }).join("") : "";
-    var list = (prog.sl ? subs[sn.indexOf(prog.sl)][1] : areaList).sort(function (x, y) { return (x.psMin || "9").localeCompare(y.psMin || "9") || x.st.localeCompare(y.st); });
+    $("prog-subs").innerHTML = hasSubs ? locBtn("", areaList, !slSet, "data-sl", "All of " + prog.loc) +
+      subs.map(function (ge) { return locBtn(ge[0], ge[1], !!slSet && slSet.has(ge[0]), "data-sl"); }).join("") : "";
+    // several sub-locations: their activities summed per subtrade, as for the whole area
+    var RS = slSet ? RA.filter(function (t) { return slSet.has(subOf(t)); }) : RA;
+    var list = (!slSet ? areaList : prog.sl.length === 1 ? subs[sn.indexOf(prog.sl[0])][1] : pkRows(RS, "area")).sort(function (x, y) { return (x.psMin || "9").localeCompare(y.psMin || "9") || x.st.localeCompare(y.st); });
     addWork(list, R);
     var done = list.filter(function (g) { return g.status === "complete"; }).length, need = list.filter(function (g) { return g.attention; }).length, miss = list.filter(function (g) { return g.status === "missing"; }).length;
-    var crumb = prog.sl ? '<span class="pk-crumb">›</span><span class="pk-sl">' + esc(prog.sl) + "</span>" : hasSubs ? '<span class="pk-crumb">›</span><span class="muted">all sub-locations</span>' : "";
+    var slName = !slSet ? "" : prog.sl.length <= 3 ? prog.sl.join(", ") : fmtI(prog.sl.length) + " sub-locations";
+    var crumb = slSet ? '<span class="pk-crumb">›</span><span class="pk-sl" title="' + esc(prog.sl.join(", ")) + '">' + esc(slName) + "</span>" : hasSubs ? '<span class="pk-crumb">›</span><span class="muted">all sub-locations</span>' : "";
     $("progress").innerHTML = '<div class="pk-group pk-one"><div class="pk-gh"><h3>' + esc(prog.loc) + crumb + "</h3><span>" + fmtI(list.length) + " " + stl + (list.length === 1 ? "" : "s") + "</span>" +
       '<span class="pk-sum">' + statusRing(list) + fmtI(done) + " of " + fmtI(list.length) + " complete" + (need ? ' · <b class="neg">' + fmtI(need) + " need" + (need === 1 ? "s" : "") + " attention</b>" : "") + (miss ? ' · <b class="muted">' + fmtI(miss) + " missing data</b>" : "") + "</span></div>" +
       '<div class="pk-cols">' + list.map(pkCard).join("") + "</div></div>";
     $("progress").querySelectorAll(".pk-col").forEach(function (el) {
       el.addEventListener("click", function () {
         var st = el.getAttribute("data-st"), u = el.getAttribute("data-u"), wk = el.querySelector(".pk-work");
-        drill({ eyebrow: STL + " progress", title: (wk && wk.textContent.trim() ? el.querySelector(".pk-name b").textContent + " · " : "") + st + " · " + prog.loc + (prog.sl ? " › " + prog.sl : "") + " (" + u + ")", sub: ctxSub(), filter: null,
-          rows: RA.filter(function (t) { return (!prog.sl || subOf(t) === prog.sl) && t.st === st && t.u === u; }) });
+        drill({ eyebrow: STL + " progress", title: (wk && wk.textContent.trim() ? el.querySelector(".pk-name b").textContent + " · " : "") + st + " · " + prog.loc + (slSet ? " › " + slName : "") + " (" + u + ")", sub: ctxSub(), filter: null,
+          rows: RS.filter(function (t) { return t.st === st && t.u === u; }) });
       });
     });
   }
   // the pickers: a click shows that area / sub-location; picking one outside the page filter clears that filter
-  function pickNav(id, attr, pick) {
+  function pickNav(id, attr, pick, multi) {  // multi: a click toggles, the arrow keys only move the focus
     $(id).addEventListener("click", function (e) {
       var b = e.target.closest(".q-loc");
       if (!b) return;
-      if (pick(b.getAttribute(attr))) render(); else renderProgress(current);
-      var nb = $(id).querySelector('[aria-selected="true"]'); if (nb) nb.focus();
+      var v = b.getAttribute(attr);
+      if (pick(v)) render(); else renderProgress(current);
+      var nb = multi ? $(id).querySelector("[" + attr + '="' + (window.CSS && CSS.escape ? CSS.escape(v) : v) + '"]') : $(id).querySelector('[aria-selected="true"]');
+      if (nb) nb.focus();
     });
     $(id).addEventListener("keydown", function (e) {
       if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-      var bs = Array.prototype.slice.call($(id).querySelectorAll(".q-loc")), i = bs.findIndex(function (b) { return b.getAttribute("aria-selected") === "true"; });
+      var bs = Array.prototype.slice.call($(id).querySelectorAll(".q-loc"));
+      var i = multi ? bs.indexOf(document.activeElement) : bs.findIndex(function (b) { return b.getAttribute("aria-selected") === "true"; });
       var nb = bs[(i + (e.key === "ArrowRight" ? 1 : bs.length - 1)) % bs.length];
-      if (nb) { e.preventDefault(); nb.click(); }
+      if (!nb) return;
+      e.preventDefault();
+      if (multi) nb.focus(); else nb.click();
     });
   }
   pickNav("prog-locs", "data-loc", function (v) {
-    if (v !== prog.loc) prog.sl = "";
+    if (v !== prog.loc) prog.sl = [];
     prog.loc = v;
     if (F.a && vals("a").indexOf(v) < 0) { F.a = ""; F.sl = ""; return true; }
   });
-  pickNav("prog-subs", "data-sl", function (v) {
-    prog.sl = v;
-    if (F.sl && vals("sl").indexOf(v) < 0) { F.sl = ""; return true; }
-  });
+  pickNav("prog-subs", "data-sl", function (v) {  // a click adds or removes a sub-location; "All of" clears them
+    var i = prog.sl.indexOf(v);
+    prog.sl = !v ? [] : i >= 0 ? prog.sl.filter(function (x) { return x !== v; }) : prog.sl.concat([v]);
+    if (F.sl && prog.sl.some(function (x) { return vals("sl").indexOf(x) < 0; })) { F.sl = ""; return true; }
+    if (F.sl && !prog.sl.length) { F.sl = ""; return true; }
+  }, true);
 
   /* ---------- physical progress by construction phase (the master schedule's "Construction Phase"
      custom field, from the S-curve facts): per phase, the weightage earned (actual) against what the
