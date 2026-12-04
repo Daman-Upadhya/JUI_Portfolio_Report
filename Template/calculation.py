@@ -986,12 +986,38 @@ FOURD_PATCHES = [
      '      <dt>Baseline</dt><dd>${eBS[i] ? `${fmt(eBS[i])} \u2192 ${fmt(eBE[i])}` : "\u2014"}</dd>\n'
      '      <dt>Plan window</dt><dd>${eHas[i] ? `${fmt(eStart[i])} \u2192 ${fmt(eEnd[i])}` : "\u2014"}</dd>\n'
      '      <dt>Actual</dt><dd>${eAS[i] ? `${fmt(eAS[i])} \u2192 ${eAE[i] ? fmt(eAE[i]) : "in progress"}` : "not started"}</dd>\n', 1),
-    # zoom towards the pointer, and a near plane that follows the zoom (fit() sets it once, so close
-    # elements were cut away when zoomed in)
-    ("zoom to cursor", "controls.enableDamping = true; controls.dampingFactor = .12;",
-     "controls.enableDamping = true; controls.dampingFactor = .12; controls.zoomToCursor = true;", 1),
-    ("near plane follows zoom", "(function loop() { controls.update();",
-     "(function loop() { controls.update(); { const n = Math.max(.05, camera.position.distanceTo(controls.target) / 400);"
+    # zoom: our own smooth wheel zoom towards the element under the pointer (OrbitControls' zoom steps,
+    # and its zoomToCursor shrinks the orbit radius to nothing, after which turning spins in place);
+    # turning pivots at the depth of what is under the pointer; the near plane follows the zoom (fit()
+    # sets it once, so close elements were cut away when zoomed in)
+    ("smooth zoom", "(function loop() { controls.update();",
+     "controls.enableZoom = false;\n"
+     "const zHit = (cx, cy) => { const r = canvas.getBoundingClientRect(); mouse.set((cx - r.left) / r.width * 2 - 1, -(cy - r.top) / r.height * 2 + 1);\n"
+     "  ray.setFromCamera(mouse, camera); const h = ray.intersectObject(solid)[0]; return h ? h.point.clone() : null; };\n"
+     "const retarget = p => { if (!p) return; const f = camera.getWorldDirection(new THREE.Vector3()), d = p.clone().sub(camera.position).dot(f);\n"
+     "  if (d > .5) controls.target.copy(camera.position).addScaledVector(f, d); };\n"
+     "let zGoal = 0, zP = null, zLast = 0, zAt = [0, 0], zT = 0;\n"
+     "canvas.addEventListener(\"wheel\", e => {\n"
+     "  e.preventDefault();\n"
+     "  const now = performance.now();\n"
+     "  if (!zP || now - zLast > 250 || Math.hypot(e.clientX - zAt[0], e.clientY - zAt[1]) > 6) {\n"
+     "    zP = zHit(e.clientX, e.clientY) || ray.ray.at(camera.position.distanceTo(controls.target), new THREE.Vector3());\n"
+     "    retarget(zP); zAt = [e.clientX, e.clientY];\n"
+     "  }\n"
+     "  zLast = now;\n"
+     "  const dy = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);\n"
+     "  zGoal = Math.max(-3, Math.min(3, zGoal + Math.max(-300, Math.min(300, dy)) * .0015));\n"
+     "}, { passive: false });\n"
+     "canvas.addEventListener(\"pointerdown\", e => { zGoal = 0; if (e.button === 0 && !e.shiftKey && !e.ctrlKey) retarget(zHit(e.clientX, e.clientY)); });\n"
+     "function zoomStep() {\n"
+     "  const now = performance.now(), dt = zT ? Math.min(100, now - zT) : 16; zT = now;  // by time, not frames\n"
+     "  if (!zGoal || !zP) { zT = 0; return; }\n"
+     "  const s = Math.abs(zGoal) < .002 ? zGoal : zGoal * (1 - Math.exp(-dt / 70)); zGoal -= s;\n"
+     "  const d = camera.position.distanceTo(zP); let k = Math.exp(s);\n"
+     "  if (d * k < .5) { k = .5 / d; zGoal = 0; } else if (d * k > camera.far / 3) { k = camera.far / 3 / d; zGoal = 0; }  // 0.5 m from the point, a third of the far plane\n"
+     "  camera.position.sub(zP).multiplyScalar(k).add(zP); controls.target.sub(zP).multiplyScalar(k).add(zP);\n"
+     "}\n"
+     "(function loop() { zoomStep(); controls.update(); { const n = Math.max(.05, camera.position.distanceTo(controls.target) / 400);"
      " if (Math.abs(n - camera.near) > n * .1) { camera.near = n; camera.updateProjectionMatrix(); } }", 1),
 ]
 

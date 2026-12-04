@@ -264,6 +264,13 @@
       if (dir[2] > -1e-3) return null;
       return add(e, scl(dir, Math.min((cam.tgt[2] - e[2]) / dir[2], cam.dist * 3)));
     }
+    /* move the orbit centre along the line of sight to P's depth: the view does not move, but turning
+       and zooming then work around what is under the pointer, not a point just in front of the camera */
+    function retarget(P) {
+      if (!P) return;
+      var e = eye(), fw = norm(sub(cam.tgt, e)), d = dot(sub(P, e), fw);
+      if (d > radius * 0.005) { cam.tgt = add(e, scl(fw, d)); cam.dist = d; }
+    }
     /* zoom by f keeping P still on screen: eye and target scale about P */
     function zoomAround(f, P) {
       var d0 = cam.dist;
@@ -273,32 +280,35 @@
       return k !== 1;
     }
     /* smooth zoom: wheel steps add to a goal (log of the factor) that each frame eases a share of */
-    var zGoal = 0, zAnchor = null, zRaf = 0, zLast = 0, zAt = [0, 0];
-    function zoomStep() {
+    var zGoal = 0, zAnchor = null, zRaf = 0, zLast = 0, zAt = [0, 0], zT = 0;
+    function zoomStep(now) {
       zRaf = 0;
-      var step = Math.abs(zGoal) < 0.002 ? zGoal : zGoal * 0.22;
+      var dt = zT ? Math.min(100, now - zT) : 16;  // by time, not frames: the same feel at any frame rate
+      zT = now;
+      var step = Math.abs(zGoal) < 0.002 ? zGoal : zGoal * (1 - Math.exp(-dt / 70));
       zGoal -= step;
       if (!zoomAround(Math.exp(step), zAnchor)) zGoal = 0;  // at the nearest / farthest limit
       draw();
-      if (zGoal) zRaf = requestAnimationFrame(zoomStep);
+      if (zGoal) zRaf = requestAnimationFrame(zoomStep); else zT = 0;
     }
     function smoothZoom(lg, cx, cy) {
       var now = performance.now();
       if (cx == null) { zAnchor = null; zLast = 0; }  // keys: on the centre
       else {
-        if (now - zLast > 250 || Math.hypot(cx - zAt[0], cy - zAt[1]) > 6) { zAnchor = anchorAt(cx, cy, true); zAt = [cx, cy]; }
+        if (now - zLast > 250 || Math.hypot(cx - zAt[0], cy - zAt[1]) > 6) { zAnchor = anchorAt(cx, cy, true); retarget(zAnchor); zAt = [cx, cy]; }
         zLast = now;
       }
       zGoal = Math.max(-3, Math.min(3, zGoal + lg));
       if (!zRaf) zRaf = requestAnimationFrame(zoomStep);
     }
-    function stopZoom() { zGoal = 0; if (zRaf) { cancelAnimationFrame(zRaf); zRaf = 0; } }
+    function stopZoom() { zGoal = 0; zT = 0; if (zRaf) { cancelAnimationFrame(zRaf); zRaf = 0; } }
     cv.addEventListener("contextmenu", function (e) { e.preventDefault(); });
     cv.addEventListener("pointerdown", function (e) {
       stopZoom();
       cv.setPointerCapture(e.pointerId);
       pts[e.pointerId] = [e.clientX, e.clientY];
       drag = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, pan: e.button === 2 || e.shiftKey || e.ctrlKey };
+      if (!drag.pan && Object.keys(pts).length === 1) retarget(anchorAt(e.clientX, e.clientY, true));  // turn about what is under the pointer
     });
     cv.addEventListener("pointermove", function (e) {
       if (!drag || !pts[e.pointerId]) return;
