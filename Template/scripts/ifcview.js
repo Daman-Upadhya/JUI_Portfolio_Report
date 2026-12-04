@@ -140,7 +140,7 @@
     });
     box.querySelector('[data-a="reset"]').addEventListener("click", function () { reset(); });
 
-    function reset() { cam.yaw = HOME.yaw; cam.pitch = HOME.pitch; cam.dist = HOME.dist; cam.tgt = HOME.tgt.slice(); draw(); }
+    function reset() { stopZoom(); cam.yaw = HOME.yaw; cam.pitch = HOME.pitch; cam.dist = HOME.dist; cam.tgt = HOME.tgt.slice(); draw(); }
     function eye() {
       var cp = Math.cos(cam.pitch);
       return add(cam.tgt, [cam.dist * cp * Math.cos(cam.yaw), cam.dist * cp * Math.sin(cam.yaw), cam.dist * Math.sin(cam.pitch)]);
@@ -247,22 +247,55 @@
       cam.tgt = add(cam.tgt, add(scl(right, -dx * k), scl(up, dy * k)));
     }
     function zoomBy(f) { cam.dist = Math.max(radius * 0.005, Math.min(radius * 6, cam.dist * f)); }
-    /* zoom keeping the point under the pointer still: scale eye and target about where the pointer's
-       ray meets the target's height (ponytail: a plane, not the picked surface; fine at site scale) */
-    function zoomAt(f, cx, cy) {
-      var e = eye(), d0 = cam.dist;
-      zoomBy(f);
-      var k = cam.dist / d0, r = cv.getBoundingClientRect();
-      if (k === 1 || !r.width || !r.height) return;
-      var t = Math.tan(0.375), nx = ((cx - r.left) / r.width * 2 - 1) * t * r.width / r.height, ny = (1 - (cy - r.top) / r.height * 2) * t;
+    /* the model point under a screen position: the picked surface when there is one, else where the
+       pointer's ray meets the target's height; null above the horizon (zoom on the centre) */
+    function anchorAt(cx, cy, usePick) {
+      var r = cv.getBoundingClientRect();
+      if (!r.width || !r.height) return null;
+      var e = eye(), t = Math.tan(0.375), nx = ((cx - r.left) / r.width * 2 - 1) * t * r.width / r.height, ny = (1 - (cy - r.top) / r.height * 2) * t;
       var fw = norm(sub(cam.tgt, e)), right = norm(cross(fw, [0, 0, 1])), up = cross(right, fw);
       var dir = add(fw, add(scl(right, nx), scl(up, ny)));
-      if (dir[2] > -1e-3) return;  // pointer above the horizon: zoom on the centre
-      var P = add(e, scl(dir, Math.min((cam.tgt[2] - e[2]) / dir[2], d0 * 3)));
-      cam.tgt = add(P, scl(sub(cam.tgt, P), k));
+      var pk = usePick ? pick(cx, cy) : -1;
+      if (pk !== -1 && pk.at) {  // the surface's plan point; its height from the ray
+        var ax = pk.at[0] - origin[0], ay = pk.at[1] - origin[1], h = dir[0] * dir[0] + dir[1] * dir[1];
+        var s = h > 1e-9 ? ((ax - e[0]) * dir[0] + (ay - e[1]) * dir[1]) / h : 0;
+        if (s > 0) return add(e, scl(dir, s));
+      }
+      if (dir[2] > -1e-3) return null;
+      return add(e, scl(dir, Math.min((cam.tgt[2] - e[2]) / dir[2], cam.dist * 3)));
     }
+    /* zoom by f keeping P still on screen: eye and target scale about P */
+    function zoomAround(f, P) {
+      var d0 = cam.dist;
+      zoomBy(f);
+      var k = cam.dist / d0;
+      if (P && k !== 1) cam.tgt = add(P, scl(sub(cam.tgt, P), k));
+      return k !== 1;
+    }
+    /* smooth zoom: wheel steps add to a goal (log of the factor) that each frame eases a share of */
+    var zGoal = 0, zAnchor = null, zRaf = 0, zLast = 0, zAt = [0, 0];
+    function zoomStep() {
+      zRaf = 0;
+      var step = Math.abs(zGoal) < 0.002 ? zGoal : zGoal * 0.22;
+      zGoal -= step;
+      if (!zoomAround(Math.exp(step), zAnchor)) zGoal = 0;  // at the nearest / farthest limit
+      draw();
+      if (zGoal) zRaf = requestAnimationFrame(zoomStep);
+    }
+    function smoothZoom(lg, cx, cy) {
+      var now = performance.now();
+      if (cx == null) { zAnchor = null; zLast = 0; }  // keys: on the centre
+      else {
+        if (now - zLast > 250 || Math.hypot(cx - zAt[0], cy - zAt[1]) > 6) { zAnchor = anchorAt(cx, cy, true); zAt = [cx, cy]; }
+        zLast = now;
+      }
+      zGoal = Math.max(-3, Math.min(3, zGoal + lg));
+      if (!zRaf) zRaf = requestAnimationFrame(zoomStep);
+    }
+    function stopZoom() { zGoal = 0; if (zRaf) { cancelAnimationFrame(zRaf); zRaf = 0; } }
     cv.addEventListener("contextmenu", function (e) { e.preventDefault(); });
     cv.addEventListener("pointerdown", function (e) {
+      stopZoom();
       cv.setPointerCapture(e.pointerId);
       pts[e.pointerId] = [e.clientX, e.clientY];
       drag = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, pan: e.button === 2 || e.shiftKey || e.ctrlKey };
@@ -273,7 +306,7 @@
       if (ids.length === 2) {  // pinch: zoom, and pan by the moving finger
         var o = pts[ids[0] === String(e.pointerId) ? ids[1] : ids[0]], prev = pts[e.pointerId];
         var d0 = Math.hypot(prev[0] - o[0], prev[1] - o[1]), d1 = Math.hypot(e.clientX - o[0], e.clientY - o[1]);
-        if (d0 > 0 && d1 > 0) zoomAt(d0 / d1, (e.clientX + o[0]) / 2, (e.clientY + o[1]) / 2);
+        if (d0 > 0 && d1 > 0) zoomAround(d0 / d1, anchorAt((e.clientX + o[0]) / 2, (e.clientY + o[1]) / 2, false));
         panBy((e.clientX - prev[0]) / 2, (e.clientY - prev[1]) / 2);
       } else {
         var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
@@ -293,14 +326,14 @@
     cv.addEventListener("wheel", function (e) {
       e.preventDefault();
       var dy = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);  // lines / pages (Firefox) as pixels
-      zoomAt(Math.exp(Math.max(-300, Math.min(300, dy)) * 0.0012), e.clientX, e.clientY); draw();
+      smoothZoom(Math.max(-300, Math.min(300, dy)) * 0.0015, e.clientX, e.clientY);
     }, { passive: false });
     cv.addEventListener("dblclick", reset);
     cv.addEventListener("keydown", function (e) {
       var k = e.key, used = true;
       if (k === "ArrowLeft") cam.yaw += 0.12; else if (k === "ArrowRight") cam.yaw -= 0.12;
       else if (k === "ArrowUp") cam.pitch = Math.min(1.53, cam.pitch + 0.08); else if (k === "ArrowDown") cam.pitch = Math.max(0.05, cam.pitch - 0.08);
-      else if (k === "+" || k === "=") zoomBy(0.85); else if (k === "-" || k === "_") zoomBy(1 / 0.85);
+      else if (k === "+" || k === "=") smoothZoom(Math.log(0.85)); else if (k === "-" || k === "_") smoothZoom(-Math.log(0.85));
       else if (k === "0") reset(); else used = false;
       if (used) { e.preventDefault(); draw(); }
     });
