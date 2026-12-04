@@ -986,6 +986,13 @@ FOURD_PATCHES = [
      '      <dt>Baseline</dt><dd>${eBS[i] ? `${fmt(eBS[i])} \u2192 ${fmt(eBE[i])}` : "\u2014"}</dd>\n'
      '      <dt>Plan window</dt><dd>${eHas[i] ? `${fmt(eStart[i])} \u2192 ${fmt(eEnd[i])}` : "\u2014"}</dd>\n'
      '      <dt>Actual</dt><dd>${eAS[i] ? `${fmt(eAS[i])} \u2192 ${eAE[i] ? fmt(eAE[i]) : "in progress"}` : "not started"}</dd>\n', 1),
+    # zoom towards the pointer, and a near plane that follows the zoom (fit() sets it once, so close
+    # elements were cut away when zoomed in)
+    ("zoom to cursor", "controls.enableDamping = true; controls.dampingFactor = .12;",
+     "controls.enableDamping = true; controls.dampingFactor = .12; controls.zoomToCursor = true;", 1),
+    ("near plane follows zoom", "(function loop() { controls.update();",
+     "(function loop() { controls.update(); { const n = Math.max(.05, camera.position.distanceTo(controls.target) / 400);"
+     " if (Math.abs(n - camera.near) > n * .1) { camera.near = n; camera.updateProjectionMatrix(); } }", 1),
 ]
 
 

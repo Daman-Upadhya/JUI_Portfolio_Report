@@ -246,7 +246,21 @@
       var k = cam.dist * 0.0013;
       cam.tgt = add(cam.tgt, add(scl(right, -dx * k), scl(up, dy * k)));
     }
-    function zoomBy(f) { cam.dist = Math.max(radius * 0.03, Math.min(radius * 6, cam.dist * f)); }
+    function zoomBy(f) { cam.dist = Math.max(radius * 0.005, Math.min(radius * 6, cam.dist * f)); }
+    /* zoom keeping the point under the pointer still: scale eye and target about where the pointer's
+       ray meets the target's height (ponytail: a plane, not the picked surface; fine at site scale) */
+    function zoomAt(f, cx, cy) {
+      var e = eye(), d0 = cam.dist;
+      zoomBy(f);
+      var k = cam.dist / d0, r = cv.getBoundingClientRect();
+      if (k === 1 || !r.width || !r.height) return;
+      var t = Math.tan(0.375), nx = ((cx - r.left) / r.width * 2 - 1) * t * r.width / r.height, ny = (1 - (cy - r.top) / r.height * 2) * t;
+      var fw = norm(sub(cam.tgt, e)), right = norm(cross(fw, [0, 0, 1])), up = cross(right, fw);
+      var dir = add(fw, add(scl(right, nx), scl(up, ny)));
+      if (dir[2] > -1e-3) return;  // pointer above the horizon: zoom on the centre
+      var P = add(e, scl(dir, Math.min((cam.tgt[2] - e[2]) / dir[2], d0 * 3)));
+      cam.tgt = add(P, scl(sub(cam.tgt, P), k));
+    }
     cv.addEventListener("contextmenu", function (e) { e.preventDefault(); });
     cv.addEventListener("pointerdown", function (e) {
       cv.setPointerCapture(e.pointerId);
@@ -259,7 +273,7 @@
       if (ids.length === 2) {  // pinch: zoom, and pan by the moving finger
         var o = pts[ids[0] === String(e.pointerId) ? ids[1] : ids[0]], prev = pts[e.pointerId];
         var d0 = Math.hypot(prev[0] - o[0], prev[1] - o[1]), d1 = Math.hypot(e.clientX - o[0], e.clientY - o[1]);
-        if (d0 > 0 && d1 > 0) zoomBy(d0 / d1);
+        if (d0 > 0 && d1 > 0) zoomAt(d0 / d1, (e.clientX + o[0]) / 2, (e.clientY + o[1]) / 2);
         panBy((e.clientX - prev[0]) / 2, (e.clientY - prev[1]) / 2);
       } else {
         var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
@@ -276,7 +290,11 @@
       if (click && opts.onPick) { var pk = pick(e.clientX, e.clientY); opts.onPick(pk === -1 ? -1 : pk.el, pk === -1 ? null : pk.at); }
     }
     cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
-    cv.addEventListener("wheel", function (e) { e.preventDefault(); zoomBy(Math.exp(e.deltaY * 0.0012)); draw(); }, { passive: false });
+    cv.addEventListener("wheel", function (e) {
+      e.preventDefault();
+      var dy = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);  // lines / pages (Firefox) as pixels
+      zoomAt(Math.exp(Math.max(-300, Math.min(300, dy)) * 0.0012), e.clientX, e.clientY); draw();
+    }, { passive: false });
     cv.addEventListener("dblclick", reset);
     cv.addEventListener("keydown", function (e) {
       var k = e.key, used = true;
